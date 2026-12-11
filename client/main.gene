@@ -6,7 +6,7 @@
 # forking are explicit server operations.
 (mod imagination_client ^profile web)
 
-(import ^from "./api.gene" [api hash_value message_of text_or])
+(import api hash_value message_of text_or ^from "./api.gene")
 
 # `phase` is the newest phase heard on the socket since the last snapshot;
 # `phase_from` and `run_from` are `$time/now` readings the clock counts from.
@@ -16,17 +16,17 @@
                     ^busy Bool ^dropped Bool ^phase Str ^phase_from F64 ^run_from F64
                     ^ticking Bool ^canvas EventTarget ^notice EventTarget})
 
-(fn say [bench : Bench, tone : Str, text : Str] : Void
-  ($dom/set_attribute bench/notice "class" (if (== tone "") "notice" $"notice ${tone}"))
+(fn say [bench : Bench, tone : Str, text : Str] : Nil
+  ($dom/set_attribute bench/notice "class" (if (== tone "") "notice" else $"notice ${tone}"))
   ($dom/set_text bench/notice text))
 
-(fn notice [bench : Bench, text : Str] : Void
+(fn notice [bench : Bench, text : Str] : Nil
   (say bench "" text))
 
-(fn show_error [bench : Bench, result : Any] : Void
+(fn show_error [bench : Bench, result : Any] : Nil
   (say bench "error" (message_of result "The request could not be completed.")))
 
-(fn set_hidden [id : Str, hidden : Bool] : Void
+(fn set_hidden [id : Str, hidden : Bool] : Nil
   (var element ($dom/element id))
   (set element/hidden hidden))
 
@@ -35,44 +35,48 @@
 
 (fn digest_hex [digest : Str] : Str
   (var parts : (List Str) (str/split digest ":"))
-  (if (== ($size parts) 2) parts/1 digest))
+  (if (== ($size parts) 2) parts/1 else digest))
 
 (fn artifact [bench : Bench, render : Str, kind : Str] : Str
   $"/api/v1/projects/${bench/project}/artifacts/${(digest_hex render)}/${kind}")
 
-(fn update_hash [bench : Bench] : Void
+(fn update_hash [bench : Bench] : Nil
   ($browser/replace_url $"/#project=${bench/project}&line=${bench/line}&rev=${bench/viewing}"))
 
 # ── projects and lines ─────────────────────────────────────────────────────
 
-(fn fill_select [select : EventTarget, values : (List Str), chosen : Str] : Void
+(fn fill_select [select : EventTarget, values : (List Str), chosen : Str] : Nil
   ($dom/clear select)
   (for value in values
     (var option ($dom/render `(option ^value %value %value)))
     ($dom/append select option))
   ($dom/set_input_value select chosen))
 
-(fn load_projects [bench : Bench] : Void
+(fn load_projects [bench : Bench] : Nil
   (api bench/token "GET" "/projects" nil
-    (fn [status : Int, data : Any] : Void
-      (if_yes (!= status 200) (show_error bench data) (return))
+    (fn [status : Int, data : Any] : Nil
+      (if (!= status 200)
+        (show_error bench data)
+        (return))
       (var names : (List Str) data/projects)
       (var wanted (hash_value ($browser/hash) "project"))
       (var chosen "")
       (for name in names
-        (if_yes (|| (== name wanted) (== chosen "")) (set chosen name)))
+        (if (|| (== name wanted) (== chosen "")) (set chosen name)))
       (fill_select ($dom/element "project_select") names chosen)
       (if (== chosen "")
-        (then
-          (set_hidden "new_project" false)
-          (notice bench "Describe a picture to start drawing."))
-        (else
-          (open_project bench chosen (hash_value ($browser/hash) "line")
-            (hash_value ($browser/hash) "rev")))))))
+        (set_hidden "new_project" false)
+        (notice bench "Describe a picture to start drawing.")
+      else
+        (open_project
+          bench
+          chosen
+          (hash_value ($browser/hash) "line")
+          (hash_value ($browser/hash) "rev"))))))
 
-(fn open_project [bench : Bench, name : Str, line : Str, revision : Str] : Void
+(fn open_project [bench : Bench, name : Str, line : Str, revision : Str] : Nil
   (set bench/project name)
-  (set bench/line (if (== line "") "main" line))
+  (set bench/line (if (== line "") "main" else line))
   (set bench/viewing revision)
   # The socket opens after the first snapshot, from its event sequence.
   (set bench/last_seq -1)
@@ -85,7 +89,7 @@
 # Whether a project snapshot is loaded. A failed load leaves the previous
 # view in place instead of reading fields of an error response.
 (fn loaded [bench : Bench] : Bool
-  (if_yes ($absent? bench/data) (return false))
+  (if ($absent? bench/data) (return false))
   (! ($absent? bench/data/lines)))
 
 (fn line_record [bench : Bench] : Any
@@ -93,19 +97,19 @@
   (var lines : (List Any) bench/data/lines)
   (for line in lines
     (var id : Str line/id)
-    (if_yes (== id bench/line) (return line)))
-  (if (> ($size lines) 0) lines/0 nil))
+    (if (== id bench/line) (return line)))
+  (if (> ($size lines) 0) lines/0 else nil))
 
 (fn line_head [bench : Bench] : Str
   (var line (line_record bench))
-  (if_yes ($absent? line) (return ""))
+  (if ($absent? line) (return ""))
   (var head : Str line/head)
   head)
 
 # The goal the shown line is working toward now.
 (fn line_goal [bench : Bench] : Any
   (var line : Any (line_record bench))
-  (if_yes ($absent? line) (return nil))
+  (if ($absent? line) (return nil))
   (var goal_id : Str line/goal)
   (var goals : Any bench/data/goals)
   goals/%goal_id)
@@ -117,7 +121,7 @@
   (var runs : (List Any) bench/data/runs)
   (for run in runs
     (var line : Str run/line)
-    (if_yes (== line bench/line) (return run)))
+    (if (== line bench/line) (return run)))
   nil)
 
 # The candidate the line's active run is holding for review, as
@@ -125,11 +129,11 @@
 (fn held [bench : Bench] : (List Str)
   (var none : (List Str) [])
   (var run : Any (line_run bench))
-  (if_yes ($absent? run) (return none))
+  (if ($absent? run) (return none))
   (var status : Str run/status)
   (var pending : Str (text_or run/pending ""))
   (var render : Str (text_or run/pending_render ""))
-  (if_yes (|| (!= status "running") (== pending "") (== render "")) (return none))
+  (if (|| (!= status "running") (== pending "") (== render "")) (return none))
   [pending render])
 
 # Following live shows the newest image: the candidate the run is holding for
@@ -137,14 +141,14 @@
 (fn showing_candidate [bench : Bench] : Bool
   (&& bench/follow (== ($size (held bench)) 2) (== bench/viewing (line_head bench))))
 
-(fn render_project [bench : Bench] : Void
+(fn render_project [bench : Bench] : Nil
   (var lines : (List Any) bench/data/lines)
   (var names : (List Str) [])
   (for line in lines
     (var id : Str line/id)
     (names .push id))
   (var line (line_record bench))
-  (if_yes ($absent? line) (return))
+  (if ($absent? line) (return))
   (var line_id : Str line/id)
   (set bench/line line_id)
   (fill_select ($dom/element "line_select") names line_id)
@@ -156,7 +160,7 @@
   ($dom/set_text goal_text $"${goal_id}: ${request}")
   ($dom/set_attribute goal_text "title" request)
   (var active : Str (text_or line/active_run ""))
-  (set bench/job (if (== active "") "" $"${bench/project}.${active}"))
+  (set bench/job (if (== active "") "" else $"${bench/project}.${active}"))
   # The snapshot is newer than any phase heard before it.
   (set bench/phase "")
   (sync_clock bench)
@@ -172,18 +176,18 @@
   (var total : Int ($to_int ($math/floor (/ ($math/max ms 0.0) 1000.0))))
   (var minutes : Int (/ total 60))
   (var seconds : Int (// total 60))
-  (var pad (if (< seconds 10) "0" ""))
+  (var pad (if (< seconds 10) "0" else ""))
   $"${minutes}:${pad}${seconds}")
 
 (fn running? [bench : Bench] : Bool
   (var run : Any (line_run bench))
-  (if_yes ($absent? run) (return false))
+  (if ($absent? run) (return false))
   (var status : Str run/status)
   (== status "running"))
 
 # Model calls take from seconds to a minute. A clock that keeps counting says
 # the run is alive when nothing else on the page moves.
-(fn tick [bench : Bench] : Void
+(fn tick [bench : Bench] : Nil
   (if_not (running? bench)
     (set bench/ticking false)
     ($dom/set_text ($dom/element "run_clock") "")
@@ -191,11 +195,11 @@
   (var now : F64 ($time/now))
   ($dom/set_text ($dom/element "run_clock")
     $"this step ${(clock_text (- now bench/phase_from))} · run ${(clock_text (- now bench/run_from))}")
-  ($time/after 1000.0 (fn [] : Void (tick bench))))
+  ($time/after 1000.0 (fn [] : Nil (tick bench))))
 
 # Take the run's ages from the snapshot. The step clock is only set from it
 # when no phase change has been heard on the socket.
-(fn sync_clock [bench : Bench] : Void
+(fn sync_clock [bench : Bench] : Nil
   (if_not (running? bench)
     (set bench/phase_from 0.0)
     (return))
@@ -204,18 +208,17 @@
   (var age : Int run/age_ms)
   (var phase_age : Int run/phase_age_ms)
   (set bench/run_from (- now ($to_float age)))
-  (if_yes (== bench/phase_from 0.0)
-    (set bench/phase_from (- now ($to_float phase_age))))
+  (if (== bench/phase_from 0.0) (set bench/phase_from (- now ($to_float phase_age))))
   (if_not bench/ticking
     (set bench/ticking true)
     (tick bench)))
 
-(fn render_status [bench : Bench] : Void
+(fn render_status [bench : Bench] : Nil
   (if_not (loaded bench) (return))
   (var target ($dom/element "run_status"))
   (var strip ($dom/element "run_strip"))
   (var run : Any (line_run bench))
-  (if_yes ($absent? run)
+  (if ($absent? run)
     ($dom/set_text target "No run on this line yet.")
     ($dom/set_attribute strip "class" "run_strip")
     (set_hidden "run_queue" true)
@@ -229,12 +232,28 @@
   (var calls : Int usage/calls)
   (var budgets : Any run/budgets)
   (var limit : Int budgets/max_iterations)
-  (var phase : Str (if (== bench/phase "") (text_or run/phase "") bench/phase))
+  (var phase : Str (if (== bench/phase "") (text_or run/phase "") else bench/phase))
   ($dom/set_attribute strip "class" $"run_strip ${status}")
   (if (== status "running")
-    ($dom/set_text target
-      $"${id} · ${phase} · edit ${iteration} of ${limit} · last accepted ${accepted} · ${calls} model calls")
-    ($dom/set_text target (if (== reason "") $"${id} ${status}" $"${id} ${status} — ${reason}")))
+    ($dom/set_text
+      target
+      ($to_str
+        id
+        " · "
+        phase
+        " · edit "
+        iteration
+        " of "
+        limit
+        " · last accepted "
+        accepted
+        " · "
+        calls
+        " model calls"))
+  else
+    ($dom/set_text
+      target
+      (if (== reason "") $"${id} ${status}" else $"${id} ${status} — ${reason}")))
   (var waiting : Str (text_or run/steering ""))
   (set_hidden "run_queue" (|| (!= status "running") (== waiting "")))
   ($dom/set_text ($dom/element "run_queue") $"Waiting for the next step: ${waiting}"))
@@ -244,14 +263,14 @@
 # What the one instruction box does now: "steer" a running drawing, "draw" on
 # the line from its head, or "branch" from an older or unaccepted revision.
 (fn composer_mode [bench : Bench] : Str
-  (if_yes (!= bench/job "") (return "steer"))
+  (if (!= bench/job "") (return "steer"))
   (var head (line_head bench))
-  (if (|| (== bench/viewing "") (== bench/viewing head)) "draw" "branch"))
+  (if (|| (== bench/viewing "") (== bench/viewing head)) "draw" else "branch"))
 
 (fn composer_text [] : Str
   (str/trim ($dom/input_value ($dom/element "composer_text"))))
 
-(fn render_composer [bench : Bench] : Void
+(fn render_composer [bench : Bench] : Nil
   (if_not (loaded bench) (return))
   (var mode (composer_mode bench))
   (var text (composer_text))
@@ -262,90 +281,108 @@
   (set_hidden "cancel_button" (!= mode "steer"))
   (set_hidden "budget_label" (== mode "steer"))
   (if (== mode "steer")
-    (then
-      ($dom/set_text button "Send to the running drawing")
-      (set button/disabled (|| bench/busy (== text "")))
-      ($dom/set_attribute box "placeholder"
-        "Tell the running drawing what to change, e.g. make the sail larger")
-      ($dom/set_text hint "It joins the goal at the run's next step."))
-    (elif (== mode "draw")
-      ($dom/set_text button (if (== text "") "Draw" "Revise and draw"))
-      (set button/disabled bench/busy)
-      ($dom/set_attribute box "placeholder"
-        "What should change? Leave this empty to keep drawing toward the goal.")
-      ($dom/set_text hint
-        (if (== text "")
-          $"Continues line ${bench/line} from ${head}."
-          $"Adds this to the goal of line ${bench/line} and draws on from ${head}.")))
-    (else
-      ($dom/set_text button $"Draw from ${bench/viewing} on a new line")
-      (set button/disabled bench/busy)
-      ($dom/set_attribute box "placeholder"
-        $"What should change from ${bench/viewing}? Leave this empty to keep its goal.")
-      ($dom/set_text hint
-        $"${bench/viewing} is not the head of ${bench/line} (that is ${head}), so this starts a new line and leaves ${bench/line} alone."))))
+    ($dom/set_text button "Send to the running drawing")
+    (set button/disabled (|| bench/busy (== text "")))
+    ($dom/set_attribute
+      box
+      "placeholder"
+      "Tell the running drawing what to change, e.g. make the sail larger")
+    ($dom/set_text hint "It joins the goal at the run's next step.")
+  elif (== mode "draw")
+    ($dom/set_text button (if (== text "") "Draw" else "Revise and draw"))
+    (set button/disabled bench/busy)
+    ($dom/set_attribute
+      box
+      "placeholder"
+      "What should change? Leave this empty to keep drawing toward the goal.")
+    ($dom/set_text
+      hint
+      (if (== text "")
+        $"Continues line ${bench/line} from ${head}."
+      else
+        $"Adds this to the goal of line ${bench/line} and draws on from ${head}."))
+  else
+    ($dom/set_text button $"Draw from ${bench/viewing} on a new line")
+    (set button/disabled bench/busy)
+    ($dom/set_attribute
+      box
+      "placeholder"
+      $"What should change from ${bench/viewing}? Leave this empty to keep its goal.")
+    ($dom/set_text
+      hint
+      ($to_str
+        bench/viewing
+        " is not the head of "
+        bench/line
+        " (that is "
+        head
+        "), so this starts a new line and leaves "
+        bench/line
+        " alone."))))
 
-(fn set_busy [bench : Bench, busy : Bool] : Void
+(fn set_busy [bench : Bench, busy : Bool] : Nil
   (set bench/busy busy)
   (render_composer bench))
 
 # ── refresh ────────────────────────────────────────────────────────────────
 
-(fn refresh [bench : Bench, view_head : Bool] : Void
+(fn refresh [bench : Bench, view_head : Bool] : Nil
   (api bench/token "GET" (project_path bench "") nil
-    (fn [status : Int, data : Any] : Void
-      (if_yes (|| (!= status 200) ($absent? data/lines)) (show_error bench data) (return))
+    (fn [status : Int, data : Any] : Nil
+      (if (|| (!= status 200) ($absent? data/lines))
+        (show_error bench data)
+        (return))
       (set bench/data data)
-      (if_yes (< bench/last_seq 0)
+      (if (< bench/last_seq 0)
         (var latest : Int data/last_event)
         (set bench/last_seq latest)
         (connect bench))
       (render_project bench)
       (load_history bench view_head))))
 
-(fn schedule_refresh [bench : Bench] : Void
-  (if_yes bench/refresh_queued (return))
+(fn schedule_refresh [bench : Bench] : Nil
+  (if bench/refresh_queued (return))
   (set bench/refresh_queued true)
   ($time/after 300.0
-    (fn [] : Void
+    (fn [] : Nil
       (set bench/refresh_queued false)
       (refresh bench bench/follow))))
 
-(fn load_history [bench : Bench, view_head : Bool] : Void
+(fn load_history [bench : Bench, view_head : Bool] : Nil
   (api bench/token "GET" (project_path bench "/history") nil
-    (fn [status : Int, data : Any] : Void
-      (if_yes (!= status 200) (show_error bench data) (return))
+    (fn [status : Int, data : Any] : Nil
+      (if (!= status 200)
+        (show_error bench data)
+        (return))
       (set bench/history data)
       (if (|| view_head (== bench/viewing ""))
-        (then
-          (var head (line_head bench))
-          (if_yes (!= head "") (view_revision bench head)))
-        (elif ($absent? bench/revision)
-          # A page opened on a revision named in its address has yet to load it.
-          (view_revision bench bench/viewing))
-        (else
-          (render_canvas bench)
-          (render_composer bench)
-          (render_history bench))))))
+        (var head (line_head bench))
+        (if (!= head "") (view_revision bench head))
+      elif ($absent? bench/revision)
+        # A page opened on a revision named in its address has yet to load it.
+        (view_revision bench bench/viewing)
+      else
+        (render_canvas bench)
+        (render_composer bench)
+        (render_history bench)))))
 
 # ── activity ───────────────────────────────────────────────────────────────
 
 # What the line's newest run has done, as the server tells it: one line per
 # committed step, stamped with the time since the run began.
-(fn load_activity [bench : Bench] : Void
+(fn load_activity [bench : Bench] : Nil
   (var list ($dom/element "activity"))
   (var run : Any (line_run bench))
-  (if_yes ($absent? run)
+  (if ($absent? run)
     ($dom/clear list)
     ($dom/set_text ($dom/element "activity_run") "")
-    ($dom/append list
-      ($dom/render `(li ^class_name "muted" "Nothing has run on this line yet.")))
+    ($dom/append list ($dom/render `(li ^class_name "muted" "Nothing has run on this line yet.")))
     (return))
   (var id : Str run/id)
   (var project bench/project)
   (api bench/token "GET" $"/jobs/${project}.${id}/activity" nil
-    (fn [status : Int, data : Any] : Void
-      (if_yes (|| (!= status 200) (!= project bench/project)) (return))
+    (fn [status : Int, data : Any] : Nil
+      (if (|| (!= status 200) (!= project bench/project)) (return))
       # Stay at the newest line unless the reader has scrolled back.
       (var at_end ($dom/near_end list 48.0))
       ($dom/clear list)
@@ -357,26 +394,26 @@
         (var text : Str line/text)
         ($dom/append list
           ($dom/render `(li ^class_name %tone (span ^class_name "at" %at) (span %text)))))
-      (if_yes at_end ($dom/scroll_end list)))))
+      (if at_end ($dom/scroll_end list)))))
 
 # ── history graph ──────────────────────────────────────────────────────────
 
 # Position and size through CSSOM properties: the page's content security
 # policy refuses inline style attributes. A negative value leaves it unset.
-(fn place [element : EventTarget, x : Int, y : Int, width : Int, height : Int] : Void
+(fn place [element : EventTarget, x : Int, y : Int, width : Int, height : Int] : Nil
   (var style : Any element/style)
-  (if_yes (>= x 0) (set style/left $"${x}px"))
-  (if_yes (>= y 0) (set style/top $"${y}px"))
-  (if_yes (>= width 0) (set style/width $"${width}px"))
-  (if_yes (>= height 0) (set style/height $"${height}px")))
+  (if (>= x 0) (set style/left $"${x}px"))
+  (if (>= y 0) (set style/top $"${y}px"))
+  (if (>= width 0) (set style/width $"${width}px"))
+  (if (>= height 0) (set style/height $"${height}px")))
 
-(fn render_history [bench : Bench] : Void
+(fn render_history [bench : Bench] : Nil
   (var target ($dom/element "history"))
   (var kept ($dom/scroll_top target))
   (var scroller : Any target)
   (var kept_left : F64 scroller/scrollLeft)
   ($dom/clear target)
-  (if_yes ($absent? bench/history) (return))
+  (if ($absent? bench/history) (return))
   (var history : Any bench/history)
   (var width : Int history/width)
   (var height : Int history/height)
@@ -400,19 +437,19 @@
     (var intent : Str (text_or node/intent ""))
     (var heads : (List Str) node/heads)
     (var trial (!= quality "accepted"))
-    (if_yes (&& trial (! bench/show_trials)) (continue))
+    (if (&& trial (! bench/show_trials)) (continue))
     (var cls $"node ${quality}")
-    (if_yes (== id bench/viewing)
+    (if (== id bench/viewing)
       (set cls $"${cls} viewing")
       (set shown_x x)
       (set shown_y y))
-    (var mark (if (== quality "accepted") "" $" · ${quality}"))
-    (var tip (if (== intent "") id $"${id}: ${intent}"))
+    (var mark (if (== quality "accepted") "" else $" · ${quality}"))
+    (var tip (if (== intent "") id else $"${id}: ${intent}"))
     (var button
       ($dom/render
         `(button ^type "button" ^class_name %cls ^title %tip
            ^aria-label %$"Revision ${id}, ${quality}"
-           ^on_click %(fn [event : Any] : Void
+           ^on_click %(fn [event : Any] : Nil
              (set bench/follow false)
              (var follow_box ($dom/element "follow_live"))
              (set follow_box/checked false)
@@ -424,7 +461,7 @@
     (var tags ($dom/render `(span ^class_name "tags")))
     (for name in heads
       ($dom/append tags ($dom/render `(span ^class_name "tag" %name))))
-    (if_yes (== id selected_result)
+    (if (== id selected_result)
       ($dom/append tags ($dom/render `(span ^class_name "tag result" "result"))))
     ($dom/append button tags)
     ($dom/append button ($dom/render `(span ^class_name "caption" %$"${id}${mark}")))
@@ -435,12 +472,11 @@
   # own scroll position survives the redraw.
   (var box : Any target)
   (if (&& bench/follow (>= shown_y 0))
-    (then
-      ($dom/set_scroll_top target (- ($to_float shown_y) 150.0))
-      (set box/scrollLeft (- ($to_float shown_x) 150.0)))
-    (else
-      ($dom/set_scroll_top target kept)
-      (set box/scrollLeft kept_left))))
+    ($dom/set_scroll_top target (- ($to_float shown_y) 150.0))
+    (set box/scrollLeft (- ($to_float shown_x) 150.0))
+  else
+    ($dom/set_scroll_top target kept)
+    (set box/scrollLeft kept_left)))
 
 # ── the selected revision ──────────────────────────────────────────────────
 
@@ -450,7 +486,7 @@
 # A collapsed part of the inspector.
 (fn fold [title : Str, open : Bool] : EventTarget
   (var block ($dom/render `(details (summary %title))))
-  (if_yes open ($dom/set_attribute block "open" ""))
+  (if open ($dom/set_attribute block "open" ""))
   block)
 
 (fn line_item [text : Str] : EventTarget
@@ -476,7 +512,7 @@
   ($dom/append block list)
   block)
 
-(fn render_inspector [bench : Bench, data : Any] : Void
+(fn render_inspector [bench : Bench, data : Any] : Nil
   (var target ($dom/element "inspector"))
   ($dom/clear target)
   (var id : Str data/id)
@@ -485,14 +521,17 @@
   (var parents : (List Str) data/parents)
   (var run : Str (text_or data/run "no run"))
   ($dom/set_text ($dom/element "inspector_title")
-    (if (showing_candidate bench) $"${id} · the last accepted revision" $"${id} · ${quality}"))
+    (if (showing_candidate bench)
+      $"${id} · the last accepted revision"
+    else
+      $"${id} · ${quality}"))
   (var facts (section "Revision"))
-  (var parent_text (if (== ($size parents) 0) "none (root)" (str/join parents ", ")))
+  (var parent_text (if (== ($size parents) 0) "none (root)" else (str/join parents ", ")))
   ($dom/append facts ($dom/render `(p %$"Parent ${parent_text} · ${actor} · ${run}")))
   (var intent : Str (text_or data/intent ""))
-  (if_yes (!= intent "") ($dom/append facts ($dom/render `(p ^class_name "intent" %intent))))
+  (if (!= intent "") ($dom/append facts ($dom/render `(p ^class_name "intent" %intent))))
   (var summary : Str (text_or data/summary ""))
-  (if_yes (!= summary "") ($dom/append facts ($dom/render `(p ^class_name "muted" %summary))))
+  (if (!= summary "") ($dom/append facts ($dom/render `(p ^class_name "muted" %summary))))
   ($dom/append target facts)
 
   (var evaluation : Any data/evaluation)
@@ -500,7 +539,7 @@
   (var passed 0)
   (for item in checks
     (var outcome : Str item/result)
-    (if_yes (== outcome "pass") (set passed (+ passed 1))))
+    (if (== outcome "pass") (set passed (+ passed 1))))
   (var review (section $"Evaluation · ${passed} of ${($size checks)} pass"))
   (var reviewer : Str evaluation/reviewer)
   (var image : Str evaluation/image)
@@ -519,7 +558,7 @@
            (span (strong %requirement) %$" — ${evidence}")))))
   ($dom/append review list)
   (var issues : (List Any) evaluation/issues)
-  (if_yes (> ($size issues) 0)
+  (if (> ($size issues) 0)
     (var issue_list ($dom/render `(ul ^class_name "issues")))
     (for issue in issues
       (var severity : Str issue/severity)
@@ -537,16 +576,16 @@
   (if_not ($absent? current)
     (var current_id : Str current/id)
     (set moved (!= current_id goal_id)))
-  (if_yes moved
-    ($dom/append target (goal_block $"Goal of line ${bench/line} now" current)))
+  (if moved ($dom/append target (goal_block $"Goal of line ${bench/line} now" current)))
   ($dom/append target
-    (goal_block (if moved "Goal this revision was judged against" "Goal") goal))
+    (goal_block (if moved "Goal this revision was judged against" else "Goal") goal))
 
   (var changes : (List Str) data/changes)
-  (if_yes (> ($size changes) 0)
+  (if (> ($size changes) 0)
     (var diff (fold $"Changes from parent (${($size changes)})" (<= ($size changes) 6)))
     (var change_list ($dom/render `(ul)))
-    (for change in changes ($dom/append change_list (line_item change)))
+    (for change in changes
+      ($dom/append change_list (line_item change)))
     ($dom/append diff change_list)
     ($dom/append target diff))
 
@@ -559,20 +598,20 @@
   ($dom/append target render_block)
 
   (var patch : Str (text_or data/patch ""))
-  (if_yes (!= patch "")
+  (if (!= patch "")
     (var details ($dom/render `(details (summary "Patch") (pre %patch))))
     ($dom/append target details)))
 
-(fn render_canvas [bench : Bench] : Void
+(fn render_canvas [bench : Bench] : Nil
   (var image ($dom/element "canvas_image"))
   (var label ($dom/element "canvas_label"))
-  (if_yes (showing_candidate bench)
+  (if (showing_candidate bench)
     (var candidate (held bench))
     ($dom/set_attribute image "src" (artifact bench candidate/1 "observation.png"))
     ($dom/set_text label $"${candidate/0} · under review")
     (set_hidden "canvas_hint" true)
     (return))
-  (if_yes ($absent? bench/revision) (return))
+  (if ($absent? bench/revision) (return))
   (var data : Any bench/revision)
   (var artifacts : Any data/artifacts)
   (var png_kind "observation.png")
@@ -582,34 +621,38 @@
   (var use_vector (&& bench/vector (!= vector "")))
   (var toggle ($dom/element "vector_preview"))
   (set toggle/disabled (== vector ""))
-  ($dom/set_attribute image "src" (if use_vector vector observation))
+  ($dom/set_attribute image "src" (if use_vector vector else observation))
   (var id : Str data/id)
   (var quality : Str data/quality)
   # The clean observation PNG is the default and is what the model sees; only
   # the browser's own rendering is called out.
-  (var suffix (if use_vector " · vector preview, browser renderer" ""))
+  (var suffix (if use_vector " · vector preview, browser renderer" else ""))
   ($dom/set_text label $"${id} · ${quality}${suffix}")
   (var parents : (List Str) data/parents)
   (var blank (== ($size parents) 0))
   (set_hidden "canvas_hint" (! blank))
-  (if_yes blank
-    ($dom/set_text ($dom/element "canvas_hint")
+  (if blank
+    ($dom/set_text
+      ($dom/element "canvas_hint")
       (if (== bench/job "")
         "A blank canvas. Press Draw to start."
+      else
         "The first edit is on its way…"))))
 
-(fn render_choice [bench : Bench] : Void
+(fn render_choice [bench : Bench] : Nil
   (if_not (loaded bench) (return))
   (var chosen : Str (text_or bench/data/selected ""))
   (var button ($dom/element "select_button"))
   (var same (&& (!= bench/viewing "") (== bench/viewing chosen)))
-  ($dom/set_text button (if same "Chosen as result ✓" "Choose as result"))
+  ($dom/set_text button (if same "Chosen as result ✓" else "Choose as result"))
   (set button/disabled same))
 
-(fn view_revision [bench : Bench, id : Str] : Void
+(fn view_revision [bench : Bench, id : Str] : Nil
   (api bench/token "GET" (project_path bench $"/revisions/${id}") nil
-    (fn [status : Int, data : Any] : Void
-      (if_yes (!= status 200) (show_error bench data) (return))
+    (fn [status : Int, data : Any] : Nil
+      (if (!= status 200)
+        (show_error bench data)
+        (return))
       (set bench/viewing id)
       (set bench/revision data)
       (render_canvas bench)
@@ -638,35 +681,34 @@
         ($dom/append reference_list ($dom/render `(figure
           (img ^src %url ^alt %label ^width "120") (figcaption %id)))))
       (var parents : (List Str) data/parents)
-      (if_yes (> ($size parents) 0)
-        ($dom/set_input_value ($dom/element "compare_left") parents/0))
+      (if (> ($size parents) 0) ($dom/set_input_value ($dom/element "compare_left") parents/0))
       ($dom/set_input_value ($dom/element "compare_right") id)
       (update_hash bench)
       (render_history bench))))
 
 # ── model view ─────────────────────────────────────────────────────────────
 
-(fn render_model_view [bench : Bench] : Void
+(fn render_model_view [bench : Bench] : Nil
   (var target ($dom/element "model_view_body"))
   (if_not (loaded bench) (return))
   (var panel ($dom/element "model_view"))
   (var open : Bool panel/open)
   (if_not open (return))
   (var run : Any (line_run bench))
-  (if_yes ($absent? run)
+  (if ($absent? run)
     ($dom/clear target)
     ($dom/append target ($dom/render `(p ^class_name "muted" "No model call yet.")))
     (return))
   (var id : Str run/id)
   (load_model_view bench $"${bench/project}.${id}"))
 
-(fn load_model_view [bench : Bench, job : Str] : Void
+(fn load_model_view [bench : Bench, job : Str] : Nil
   (api bench/token "GET" $"/jobs/${job}" nil
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (var target ($dom/element "model_view_body"))
       ($dom/clear target)
-      (if_yes (!= status 200) (return))
-      (if_yes ($absent? data/model_view)
+      (if (!= status 200) (return))
+      (if ($absent? data/model_view)
         ($dom/append target ($dom/render `(p ^class_name "muted" "No model call yet.")))
         (return))
       (var shown : Any data/model_view)
@@ -690,7 +732,7 @@
 
 # ── events ─────────────────────────────────────────────────────────────────
 
-(fn connect [bench : Bench] : Void
+(fn connect [bench : Bench] : Nil
   (set bench/socket_epoch (+ bench/socket_epoch 1))
   (var epoch bench/socket_epoch)
   (if_not ($absent? bench/socket)
@@ -698,60 +740,61 @@
     ($ws/close old))
   (var origin ($browser/origin))
   (var parts : (List Str) (str/split origin "://"))
-  (var scheme (if (== parts/0 "https") "wss" "ws"))
+  (var scheme (if (== parts/0 "https") "wss" else "ws"))
   (var socket
     ($ws/connect $"${scheme}://${parts/1}/api/v1/projects/${bench/project}/events?last=${bench/last_seq}"))
   (set bench/socket socket)
   ($ws/on_open socket
-    (fn [] : Void
-      (if_yes (&& (== epoch bench/socket_epoch) bench/dropped)
+    (fn [] : Nil
+      (if (&& (== epoch bench/socket_epoch) bench/dropped)
         (set bench/dropped false)
         (notice bench "Reconnected to the application.")
         (refresh bench bench/follow))))
   ($ws/on_text socket
-    (fn [text : Str] : Void
-      (if_yes (== epoch bench/socket_epoch) (on_event bench text))))
+    (fn [text : Str] : Nil
+      (if (== epoch bench/socket_epoch) (on_event bench text))))
   ($ws/on_close socket
-    (fn [] : Void
-      (if_yes (!= epoch bench/socket_epoch) (return))
+    (fn [] : Nil
+      (if (!= epoch bench/socket_epoch) (return))
       (set bench/dropped true)
       (say bench "warn" "The connection to the application dropped. Reconnecting…")
       ($time/after 1500.0
-        (fn [] : Void
-          (if_yes (== epoch bench/socket_epoch) (connect bench)))))))
+        (fn [] : Nil
+          (if (== epoch bench/socket_epoch) (connect bench)))))))
 
-(fn on_event [bench : Bench, text : Str] : Void
+(fn on_event [bench : Bench, text : Str] : Nil
   (var message : Any ($json/parse text))
   (var kind : Str message/kind)
-  (if_yes (== kind "resync")
+  (if (== kind "resync")
     (set bench/last_seq -1)
     (refresh bench bench/follow)
     (return))
   (var seq_text : Str message/seq)
   (var seq : Int ($json/parse seq_text))
   # Events are replayed after a reconnect; a duplicate is ignored.
-  (if_yes (<= seq bench/last_seq) (return))
+  (if (<= seq bench/last_seq) (return))
   (set bench/last_seq seq)
   (var data : Any message/data)
   (var job : Str (text_or message/job ""))
   # Only the shown line's run moves the status strip and the notices.
   (var ours (&& (!= bench/job "") (== job bench/job)))
-  (if_yes (== kind "phase_changed")
-    (if_yes ours
+  (if (== kind "phase_changed")
+    (if ours
       (set bench/phase (text_or data/phase ""))
       (set bench/phase_from ($time/now))
       (render_status bench))
     (return))
-  (if_yes (&& (== kind "run_note") ours)
+  (if (&& (== kind "run_note") ours)
     (var noted : Str (text_or data/kind ""))
     (var run_id : Str (text_or message/run ""))
     (var said : Str (text_or data/message ""))
-    (if_yes (!= noted "reply_closed")
-      (say bench "warn" $"${run_id}: ${said}")))
-  (if_yes (&& (== kind "run_finished") ours)
+    (if (!= noted "reply_closed") (say bench "warn" $"${run_id}: ${said}")))
+  (if (&& (== kind "run_finished") ours)
     (var status : Str (text_or data/status ""))
     (var reason : Str (text_or data/reason ""))
-    (say bench (if (== status "complete") "" (if (== status "failed") "error" "warn"))
+    (say
+      bench
+      (if (== status "complete") "" else (if (== status "failed") "error" else "warn"))
       $"The run finished: ${status}. ${reason}"))
   (schedule_refresh bench))
 
@@ -759,7 +802,7 @@
 
 # Start a run on the shown line from its head. A non-empty instruction joins
 # the line's goal before the first edit.
-(fn start_run [bench : Bench, instruction : Str] : Void
+(fn start_run [bench : Bench, instruction : Str] : Nil
   (var head (line_head bench))
   (var budget : Any ($json/parse ($dom/input_value ($dom/element "max_edits"))))
   (set_busy bench true)
@@ -767,42 +810,44 @@
   (api bench/token "POST" (project_path bench "/runs")
     {^line bench/line ^expected_head head ^max_iterations budget ^instruction instruction
      ^idempotency_key ($browser/request_id)}
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (set bench/busy false)
       (if (== status 202)
-        (then
-          (var job : Str data/job)
-          (set bench/job job)
-          (set bench/follow true)
-          (set bench/phase_from 0.0)
-          (var follow_box ($dom/element "follow_live"))
-          (set follow_box/checked true)
-          ($dom/set_input_value ($dom/element "composer_text") "")
-          (notice bench
-            (if (== instruction "")
-              $"Started ${job}. Each edit appears here while it is reviewed."
-              $"Started ${job}. Your instruction is planned into the goal first."))
-          (refresh bench true))
-        (elif (== status 409)
-          (var problem : Str (message_of data "The line changed."))
-          (say bench "error" $"${problem} The page now shows the current state; try again.")
-          (refresh bench false))
-        (else
-          (show_error bench data)
-          (render_composer bench))))))
+        (var job : Str data/job)
+        (set bench/job job)
+        (set bench/follow true)
+        (set bench/phase_from 0.0)
+        (var follow_box ($dom/element "follow_live"))
+        (set follow_box/checked true)
+        ($dom/set_input_value ($dom/element "composer_text") "")
+        (notice
+          bench
+          (if (== instruction "")
+            $"Started ${job}. Each edit appears here while it is reviewed."
+          else
+            $"Started ${job}. Your instruction is planned into the goal first."))
+        (refresh bench true)
+      elif (== status 409)
+        (var problem : Str (message_of data "The line changed."))
+        (say bench "error" $"${problem} The page now shows the current state; try again.")
+        (refresh bench false)
+      else
+        (show_error bench data)
+        (render_composer bench)))))
 
 # Draw from the shown revision on a line of its own: the fork, then the run.
-(fn branch_and_draw [bench : Bench, instruction : Str] : Void
+(fn branch_and_draw [bench : Bench, instruction : Str] : Nil
   (var from bench/viewing)
   (set_busy bench true)
   (notice bench
     (if (== instruction "")
       $"Creating a line from ${from}…"
+    else
       $"Planning the new direction from ${from}…"))
   (api bench/token "POST" (project_path bench "/lines")
     {^from from ^name "" ^prompt instruction ^idempotency_key ($browser/request_id)}
-    (fn [status : Int, data : Any] : Void
-      (if_yes (!= status 201)
+    (fn [status : Int, data : Any] : Nil
+      (if (!= status 201)
         (set_busy bench false)
         (show_error bench data)
         (return))
@@ -811,75 +856,77 @@
       (set bench/data data)
       (start_run bench ""))))
 
-(fn steer [bench : Bench, instruction : Str] : Void
+(fn steer [bench : Bench, instruction : Str] : Nil
   (set_busy bench true)
   (api bench/token "POST" $"/jobs/${bench/job}/steer"
     {^instruction instruction ^idempotency_key ($browser/request_id)}
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (set bench/busy false)
       (if (|| (== status 200) (== status 202))
-        (then
-          ($dom/set_input_value ($dom/element "composer_text") "")
-          (notice bench "Your instruction waits for the run's next step.")
-          (refresh bench bench/follow))
-        (else
-          (show_error bench data)
-          (render_composer bench))))))
+        ($dom/set_input_value ($dom/element "composer_text") "")
+        (notice bench "Your instruction waits for the run's next step.")
+        (refresh bench bench/follow)
+      else
+        (show_error bench data)
+        (render_composer bench)))))
 
-(fn submit_composer [bench : Bench] : Void
-  (if_yes (|| bench/busy (! (loaded bench))) (return))
+(fn submit_composer [bench : Bench] : Nil
+  (if (|| bench/busy (! (loaded bench))) (return))
   (var mode (composer_mode bench))
   (var text (composer_text))
   (if (== mode "steer")
-    (then
-      (if_yes (!= text "") (steer bench text)))
-    (elif (== mode "draw")
-      (start_run bench text))
-    (else
-      (branch_and_draw bench text))))
+    (if (!= text "") (steer bench text))
+  elif (== mode "draw")
+    (start_run bench text)
+  else
+    (branch_and_draw bench text)))
 
-(fn cancel_run [bench : Bench] : Void
-  (if_yes (== bench/job "") (return))
+(fn cancel_run [bench : Bench] : Nil
+  (if (== bench/job "") (return))
   (api bench/token "POST" $"/jobs/${bench/job}/cancel" {^idempotency_key ($browser/request_id)}
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (if (|| (== status 200) (== status 202))
         (notice bench "Cancelling: the run stops before its next step.")
+      else
         (show_error bench data)))))
 
-(fn choose_result [bench : Bench] : Void
-  (if_yes (|| (== bench/viewing "") (! (loaded bench))) (return))
+(fn choose_result [bench : Bench] : Nil
+  (if (|| (== bench/viewing "") (! (loaded bench))) (return))
   (var version : Int bench/data/metadata_version)
   (api bench/token "POST" (project_path bench "/selection")
     {^revision bench/viewing ^expected_version version ^idempotency_key ($browser/request_id)}
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (if (== status 200)
         (notice bench $"${bench/viewing} is the chosen result.")
+      else
         (show_error bench data))
       (refresh bench false))))
 
-(fn fork_line [bench : Bench] : Void
+(fn fork_line [bench : Bench] : Nil
   (var name : Str ($dom/input_value ($dom/element "fork_name")))
   (var prompt : Str ($dom/input_value ($dom/element "fork_prompt")))
-  (if_yes (== bench/viewing "") (notice bench "Choose a revision first.") (return))
-  (notice bench (if (== prompt "") "Creating the line…" "Planning the new direction…"))
+  (if (== bench/viewing "")
+    (notice bench "Choose a revision first.")
+    (return))
+  (notice bench (if (== prompt "") "Creating the line…" else "Planning the new direction…"))
   (api bench/token "POST" (project_path bench "/lines")
     {^from bench/viewing ^name name ^prompt prompt ^idempotency_key ($browser/request_id)}
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (if (== status 201)
-        (then
-          (var created : Str data/line)
-          (set bench/line created)
-          ($dom/set_input_value ($dom/element "fork_name") "")
-          ($dom/set_input_value ($dom/element "fork_prompt") "")
-          (notice bench $"Line ${created} continues from ${bench/viewing}. Press Draw to draw on it.")
-          (refresh bench false))
-        (else (show_error bench data))))))
+        (var created : Str data/line)
+        (set bench/line created)
+        ($dom/set_input_value ($dom/element "fork_name") "")
+        ($dom/set_input_value ($dom/element "fork_prompt") "")
+        (notice bench $"Line ${created} continues from ${bench/viewing}. Press Draw to draw on it.")
+        (refresh bench false)
+      else
+        (show_error bench data)))))
 
-(fn upload_reference [bench : Bench] : Void
+(fn upload_reference [bench : Bench] : Nil
   (if_not (loaded bench) (return))
   (var input ($dom/element "reference_file"))
   (var files : (List Any) ($files/from_input input))
-  (if_yes (== files/.size 0) (return))
+  (if (== files/.size 0) (return))
   (var file : Any files/0)
   (var label : Str ($files/name file))
   (var destination : Str (project_path bench "/references"))
@@ -889,23 +936,25 @@
   (notice bench "Importing reference image…")
   (try
   ($files/read_base64 file 4194304
-    (fn [data : Str] : Void
+    (fn [data : Str] : Nil
       (api bench/token "POST" destination {^line line ^label label ^data data ^idempotency_key ($browser/request_id)}
-        (fn [status : Int, result : Any] : Void
+        (fn [status : Int, result : Any] : Nil
           (set input/disabled false)
           ($dom/set_input_value input "")
-          (if_yes (!= bench/project project) (return))
+          (if (!= bench/project project) (return))
           (if (== status 201)
-            (then (notice bench "Reference attached. Describe the style you want, then draw.") (refresh bench true))
-            (else (show_error bench result))))))
-    (fn [message : Str] : Void
+            (notice bench "Reference attached. Describe the style you want, then draw.")
+            (refresh bench true)
+          else
+            (show_error bench result)))))
+    (fn [message : Str] : Nil
       (set input/disabled false)
       (notice bench message)))
-  catch Any
+  catch Error
     (set input/disabled false)
     (notice bench "Choose a PNG file no larger than 4 MiB.")))
 
-(fn create_project [bench : Bench] : Void
+(fn create_project [bench : Bench] : Nil
   (var name : Str (str/trim ($dom/input_value ($dom/element "new_name"))))
   (var prompt : Str ($dom/input_value ($dom/element "new_prompt")))
   (var width : Any ($json/parse ($dom/input_value ($dom/element "new_width"))))
@@ -919,29 +968,31 @@
   (notice bench "Planning the goal from your request…")
   (api bench/token "POST" "/projects"
     {^name name ^prompt prompt ^media medium ^width width ^height height ^idempotency_key ($browser/request_id)}
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (set submit/disabled false)
       ($dom/set_text ($dom/element "new_project_note") "")
       (if (== status 201)
-        (then
-          (var created : Str data/name)
-          (set_hidden "new_project" true)
-          ($dom/set_input_value ($dom/element "new_name") "")
-          ($dom/set_input_value ($dom/element "new_prompt") "")
-          (notice bench $"Created ${created}. Press Draw to start drawing.")
-          ($browser/replace_url $"/#project=${created}")
-          (load_projects bench))
-        (else (show_error bench data))))))
+        (var created : Str data/name)
+        (set_hidden "new_project" true)
+        ($dom/set_input_value ($dom/element "new_name") "")
+        ($dom/set_input_value ($dom/element "new_prompt") "")
+        (notice bench $"Created ${created}. Press Draw to start drawing.")
+        ($browser/replace_url $"/#project=${created}")
+        (load_projects bench)
+      else
+        (show_error bench data)))))
 
-(fn compare [bench : Bench] : Void
+(fn compare [bench : Bench] : Nil
   (var left : Str ($dom/input_value ($dom/element "compare_left")))
   (var right : Str ($dom/input_value ($dom/element "compare_right")))
   (api bench/token "GET"
     (project_path bench $"/diff?left=${($url/encode_component left)}&right=${($url/encode_component right)}") nil
-    (fn [status : Int, data : Any] : Void
+    (fn [status : Int, data : Any] : Nil
       (var target ($dom/element "compare_body"))
       ($dom/clear target)
-      (if_yes (!= status 200) (show_error bench data) (return))
+      (if (!= status 200)
+        (show_error bench data)
+        (return))
       (var left_side : Any data/left)
       (var right_side : Any data/right)
       (var left_url : Str left_side/observation)
@@ -956,12 +1007,14 @@
       ($dom/append target pair)
       (var same : Bool data/same_profile)
       (if_not same
-        ($dom/append target
-          ($dom/render `(p ^class_name "muted" "These images come from different render profiles; their pixels are not comparable."))))
+        ($dom/append
+          target
+          ($dom/render
+            `(p ^class_name "muted" "These images come from different render profiles; their pixels are not comparable."))))
       (var lines : (List Str) data/lines)
       (var list ($dom/render `(ul)))
       (for line in lines ($dom/append list (line_item line)))
-      (if_yes (== ($size lines) 0) ($dom/append list (line_item "No structural change.")))
+      (if (== ($size lines) 0) ($dom/append list (line_item "No structural change.")))
       ($dom/append target list))))
 
 (fn checkbox [id : Str] : Bool
@@ -969,7 +1022,7 @@
   (var checked : Bool box/checked)
   checked)
 
-(fn main [root : EventTarget] : Void
+(fn main [root : EventTarget] : Nil
   (var bench
     (Bench ^token ($dom/text ($dom/element "imagination_token")) ^project "" ^line "main"
       ^viewing "" ^^follow ^^show_trials ^!vector ^last_seq 0 ^socket nil
@@ -977,63 +1030,63 @@
       ^!busy ^!dropped ^phase "" ^phase_from 0.0 ^run_from 0.0 ^!ticking
       ^canvas ($dom/element "canvas_image") ^notice ($dom/element "notice")))
   ($dom/add_event_listener ($dom/element "project_select") "change"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       (open_project bench ($dom/input_value ($dom/element "project_select")) "" "")))
   ($dom/add_event_listener ($dom/element "line_select") "change"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       (set bench/line ($dom/input_value ($dom/element "line_select")))
       (set bench/phase_from 0.0)
       (refresh bench true)))
   ($dom/add_event_listener ($dom/element "follow_live") "change"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       (set bench/follow (checkbox "follow_live"))
-      (if_yes bench/follow (refresh bench true))))
+      (if bench/follow (refresh bench true))))
   ($dom/add_event_listener ($dom/element "vector_preview") "change"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       (set bench/vector (checkbox "vector_preview"))
       (render_canvas bench)))
   ($dom/add_event_listener ($dom/element "reference_file") "change"
-    (fn [event : Any] : Void (upload_reference bench)))
+    (fn [event : Any] : Nil (upload_reference bench)))
   ($dom/add_event_listener ($dom/element "show_trials") "change"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       (set bench/show_trials (checkbox "show_trials"))
       (render_history bench)))
   ($dom/add_event_listener ($dom/element "composer_form") "submit"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       ($dom/prevent_default event)
       (submit_composer bench)))
   # The button says what it will do, which depends on whether there is text.
   ($dom/add_event_listener ($dom/element "composer_text") "input"
-    (fn [event : Any] : Void (render_composer bench)))
+    (fn [event : Any] : Nil (render_composer bench)))
   # Return adds a line; with Command or Control it sends.
   ($dom/add_event_listener ($dom/element "composer_text") "keydown"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       (var key ($event/key event))
       (var command : Bool event/metaKey)
       (var control : Bool event/ctrlKey)
-      (if_yes (&& (== key "Enter") (|| command control))
+      (if (&& (== key "Enter") (|| command control))
         ($dom/prevent_default event)
         (submit_composer bench))))
   ($dom/add_event_listener ($dom/element "cancel_button") "click"
-    (fn [event : Any] : Void (cancel_run bench)))
+    (fn [event : Any] : Nil (cancel_run bench)))
   ($dom/add_event_listener ($dom/element "select_button") "click"
-    (fn [event : Any] : Void (choose_result bench)))
+    (fn [event : Any] : Nil (choose_result bench)))
   ($dom/add_event_listener ($dom/element "fork_form") "submit"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       ($dom/prevent_default event)
       (fork_line bench)))
   ($dom/add_event_listener ($dom/element "compare_button") "click"
-    (fn [event : Any] : Void (compare bench)))
+    (fn [event : Any] : Nil (compare bench)))
   ($dom/add_event_listener ($dom/element "model_view") "toggle"
-    (fn [event : Any] : Void (render_model_view bench)))
+    (fn [event : Any] : Nil (render_model_view bench)))
   ($dom/add_event_listener ($dom/element "new_project_button") "click"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       (set_hidden "new_project" false)
       ($dom/focus ($dom/element "new_prompt"))))
   ($dom/add_event_listener ($dom/element "new_project_cancel") "click"
-    (fn [event : Any] : Void (set_hidden "new_project" true)))
+    (fn [event : Any] : Nil (set_hidden "new_project" true)))
   ($dom/add_event_listener ($dom/element "new_project_form") "submit"
-    (fn [event : Any] : Void
+    (fn [event : Any] : Nil
       ($dom/prevent_default event)
       (create_project bench)))
   (load_projects bench))

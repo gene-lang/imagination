@@ -8,21 +8,21 @@
 # only by compare-and-swap on the head the candidate was built from.
 (mod imagination_evolution)
 
-(import $db/sqlite [Db])
-(import [StoreError DomainError RenderError reject kind_of node? children_named child_named text_of
-         str?] ^from "./types")
-(import [valid_id?] ^from "./scene_schema")
-(import [canonical digest_of scene_digest read_canonical] ^from "./scene")
-(import [scene_svg] ^from "./svg")
-(import [describe_diff] ^from "./diff")
-(import [profile_fingerprint] ^from "./render")
-(import [blank_scene normalize_scene apply_patch replay_normalized diff_scenes render_scene render_crop
-         profile_manifest raster? raster_profile? profile_medium] ^from "./media")
-(import [validate_goal validate_policy build_evaluation] ^from "./evaluation")
-(import [reference_resource load_reference] ^from "./raster/reference")
-(import [Project create_project open_project close_project in_transaction put_node
+(import $db/sqlite/[Db])
+(import StoreError DomainError RenderError reject kind_of node? children_named child_named text_of
+         str? ^from "./types")
+(import valid_id? ^from "./scene_schema")
+(import canonical digest_of scene_digest read_canonical ^from "./scene")
+(import scene_svg ^from "./svg")
+(import describe_diff ^from "./diff")
+(import profile_fingerprint ^from "./render")
+(import blank_scene normalize_scene apply_patch replay_normalized diff_scenes render_scene render_crop
+         profile_manifest raster? raster_profile? profile_medium ^from "./media")
+(import validate_goal validate_policy build_evaluation ^from "./evaluation")
+(import reference_resource load_reference ^from "./raster/reference")
+(import Project create_project open_project close_project in_transaction put_node
          put_object get_node get_object publish_bundle verify_bundle new_staging remove_tree
-         artifact_path next_number meta_get meta_put append_event store_failure get_asset]
+         artifact_path next_number meta_get meta_put append_event store_failure get_asset
   ^from "./store")
 
 (type Evolution ^props {^project Any ^profile Any})
@@ -37,7 +37,7 @@
 (type Draft ^props {^base Str ^scene Any ^goal Str})
 
 (fn revision_name [number : Int] : Str
-  (if (< number 10) $"r00${number}" (if (< number 100) $"r0${number}" $"r${number}")))
+  (if (< number 10) $"r00${number}" else (if (< number 100) $"r0${number}" else $"r${number}")))
 
 (fn timestamp [] : Str
   $"${($str/slice_bytes ($temporal/format_rfc3339 ($temporal/to_utc ($now))) 0 19)}Z")
@@ -48,8 +48,7 @@
 
 (fn revision_row [evolution, id : Str] : Any
   (let row ((db_of evolution) .Db:query_one "SELECT * FROM revisions WHERE id = ?" id))
-  (if ($absent? row)
-    (store_failure "unknown_revision" $"there is no revision ${id}" ^detail id))
+  (if ($absent? row) (store_failure ^detail id "unknown_revision" $"there is no revision ${id}"))
   row)
 
 (fn parents_of [evolution, id : Str] : Any
@@ -64,7 +63,7 @@
 
 (fn goal_of [evolution, goal_id : Str] : Any
   (let row ((db_of evolution) .Db:query_one "SELECT object FROM goals WHERE id = ?" goal_id))
-  (if ($absent? row) (store_failure "unknown_goal" $"there is no goal ${goal_id}" ^detail goal_id))
+  (if ($absent? row) (store_failure ^detail goal_id "unknown_goal" $"there is no goal ${goal_id}"))
   (get_node evolution/project row/object))
 
 # The review that currently speaks for a revision under a goal: the newest
@@ -75,14 +74,14 @@
     ((db_of evolution) .Db:query_one
       "SELECT evaluation FROM reviews WHERE revision = ? AND goal = ? ORDER BY id DESC LIMIT 1"
       row/id goal_id))
-  (get_node evolution/project (if ($absent? review) row/evaluation review/evaluation)))
+  (get_node evolution/project (if ($absent? review) row/evaluation else review/evaluation)))
 
 # The loop's view of a published revision.
 (fn view [evolution, id : Str, ^goal goal_id = nil] : Any
   (let row (revision_row evolution id))
   (let parents (parents_of evolution id))
   {^id id
-   ^parent (if (== parents/.size 0) nil parents/0)
+   ^parent (if (== parents/.size 0) nil else parents/0)
    ^scene (get_node evolution/project row/scene)
    ^image row/image
    ^png_path (artifact_path evolution/project row/render "observation.png")
@@ -94,14 +93,14 @@
 
 (fn line_row [evolution, id : Str] : Any
   (let row ((db_of evolution) .Db:query_one "SELECT * FROM lines WHERE id = ?" id))
-  (if ($absent? row) (store_failure "unknown_line" $"there is no line ${id}" ^detail id))
+  (if ($absent? row) (store_failure ^detail id "unknown_line" $"there is no line ${id}"))
   row)
 
 (fn lines [evolution] : Any
   ((db_of evolution) .Db:query "SELECT * FROM lines ORDER BY created_ms, id"))
 
 (fn policy_of [evolution, line] : Any
-  (if ($absent? line/policy) nil (get_node evolution/project line/policy)))
+  (if ($absent? line/policy) nil else (get_node evolution/project line/policy)))
 
 (fn selected [evolution] : Any
   (meta_get evolution/project "selected"))
@@ -120,9 +119,9 @@
   (let staging (new_staging project))
   (var bundle nil)
   (try
-    (if_yes (== result/scene/schema "raster-painting/v2")
+    (if (== result/scene/schema "raster-painting/v2")
       (for resource in ($body (($body result/scene) .first))
-        (if_yes (== (kind_of resource) "reference")
+        (if (== (kind_of resource) "reference")
           (get_asset project resource/asset)
           (get_asset project resource/source))))
     (set bundle (render_scene evolution/profile result/scene staging ^assets (fn [digest] (get_asset project digest))))
@@ -132,20 +131,19 @@
   (let number (in_transaction project (fn [] (next_number project "next_revision"))))
   (let id (revision_name number))
   (var intent "")
-  (if_not ($absent? result/patch)
-    (set intent (text_of (child_named result/patch "intent"))))
+  (if_not ($absent? result/patch) (set intent (text_of (child_named result/patch "intent"))))
   (var effects [])
   (for effect in result/effects (effects .push effect))
   {^id id ^number number
-   ^parent (if ($absent? parent) nil parent/id)
+   ^parent (if ($absent? parent) nil else parent/id)
    ^scene result/scene
    ^scene_digest (put_node project result/scene)
-   ^patch (if ($absent? result/patch) nil (put_node project result/patch))
-   ^normalized (if ($absent? result/normalized) nil (put_node project result/normalized))
+   ^patch (if ($absent? result/patch) nil else (put_node project result/patch))
+   ^normalized (if ($absent? result/normalized) nil else (put_node project result/normalized))
    ^effects (put_node project `(effects %effects...))
-   ^diff (if ($absent? result/diff) nil (put_node project result/diff))
+   ^diff (if ($absent? result/diff) nil else (put_node project result/diff))
    ^new_ids ($filter_map result/effects
-              (fn [effect] (if (== effect/kind "insert") effect/target void)))
+              (fn [effect] (if (== effect/kind "insert") effect/target else nil)))
    ^image bundle/png_digest
    ^bundle bundle/digest
    ^png_path (artifact_path project bundle/digest "observation.png")
@@ -155,7 +153,7 @@
 
 (fn revision_record [candidate, kind : Str, quality : Str, evaluation : Str, summary : Str] : Any
   (let id candidate/id)
-  (let parents (if ($absent? candidate/parent) [] [candidate/parent]))
+  (let parents (if ($absent? candidate/parent) [] else [candidate/parent]))
   (let goal candidate/goal)
   (let scene candidate/scene_digest)
   (let patch candidate/patch)
@@ -182,7 +180,7 @@
              ^quality quality = nil, ^reason reason : Str = "", ^kind kind : Str = "edit"] : Any
   (let project evolution/project)
   (let db project/db)
-  (let grade (?? quality (if accepted "accepted" "rejected")))
+  (let grade (?? quality (if accepted "accepted" else "rejected")))
   (let evaluation_digest (put_node project evaluation))
   (let record (revision_record candidate kind grade evaluation_digest reason))
   (let record_digest (put_node project record))
@@ -196,8 +194,9 @@
     (fn []
       (if_not ($absent? candidate/parent)
         (if ($absent? (db .Db:query_one "SELECT id FROM revisions WHERE id = ?" candidate/parent))
-          (store_failure "unknown_revision" $"parent ${candidate/parent} is not published"
-            ^detail candidate/parent)))
+          (store_failure ^detail candidate/parent
+            "unknown_revision"
+            $"parent ${candidate/parent} is not published")))
       (db .Db:execute
         "INSERT INTO revisions(id, number, kind, quality, goal, scene, patch, normalized, effects, diff, render, image, evaluation, actor, run, intent, summary, record, created_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         candidate/id candidate/number kind grade candidate/goal candidate/scene_digest
@@ -206,8 +205,10 @@
         evaluation_digest candidate/actor candidate/run candidate/intent reason record_digest
         ($os/wall_ms))
       (if_not ($absent? candidate/parent)
-        (db .Db:execute "INSERT INTO parents(revision, position, parent) VALUES (?, 0, ?)"
-          candidate/id candidate/parent))
+        (db .Db:execute
+          "INSERT INTO parents(revision, position, parent) VALUES (?, 0, ?)"
+          candidate/id
+          candidate/parent))
       (for id in candidate/new_ids
         (db .Db:execute "INSERT OR IGNORE INTO object_ids(id, revision) VALUES (?, ?)"
           id candidate/id))
@@ -215,28 +216,43 @@
       (if_not ($absent? candidate/run)
         (db .Db:execute
           "INSERT INTO lines(id, kind, head, goal, origin, policy, version, created_ms) VALUES (?, 'trial', ?, ?, ?, NULL, 0, ?) ON CONFLICT(id) DO UPDATE SET head = excluded.head, version = version + 1"
-          $"${candidate/run}-trials" candidate/id candidate/goal candidate/parent ($os/wall_ms)))
-      (if_yes (&& accepted (! ($absent? line_id)))
+          $"${candidate/run}-trials"
+          candidate/id
+          candidate/goal
+          candidate/parent
+          ($os/wall_ms)))
+      (if (&& accepted (! ($absent? line_id)))
         (let moved
           (db .Db:execute
             "UPDATE lines SET head = ?, version = version + 1 WHERE id = ? AND head = ? AND kind = 'working'"
-            candidate/id line_id expected_head))
+            candidate/id
+            line_id
+            expected_head))
         (set advanced (== moved 1))
         (set stale (! advanced)))
-      (if_yes (&& (! ($absent? candidate/run)) advanced)
-        (db .Db:execute "UPDATE runs SET accepted = ?, pending = NULL, updated_ms = ? WHERE id = ?"
-          candidate/id ($os/wall_ms) candidate/run))
-      (if_yes (&& (! ($absent? candidate/run)) (! advanced))
-        (db .Db:execute "UPDATE runs SET pending = NULL, updated_ms = ? WHERE id = ?"
-          ($os/wall_ms) candidate/run))
+      (if (&& (! ($absent? candidate/run)) advanced)
+        (db .Db:execute
+          "UPDATE runs SET accepted = ?, pending = NULL, updated_ms = ? WHERE id = ?"
+          candidate/id
+          ($os/wall_ms)
+          candidate/run))
+      (if (&& (! ($absent? candidate/run)) (! advanced))
+        (db .Db:execute
+          "UPDATE runs SET pending = NULL, updated_ms = ? WHERE id = ?"
+          ($os/wall_ms)
+          candidate/run))
       (let id candidate/id)
       (let parent candidate/parent)
       (let image candidate/image)
       (append_event project "revision_published" candidate/run id
         `(event ^revision %id ^parent %parent ^quality %grade ^image %image
            ^line_advanced %advanced ^stale_head %stale ^reason %reason))
-      (if_yes advanced
-        (append_event project "line_head_changed" candidate/run id
+      (if advanced
+        (append_event
+          project
+          "line_head_changed"
+          candidate/run
+          id
           `(event ^line %line_id ^head %id ^previous %expected_head)))))
   (Publication ^revision (view evolution candidate/id ^goal candidate/goal)
     ^line_advanced advanced ^stale_head stale))
@@ -248,7 +264,7 @@
   (let digest (put_node project goal))
   (project/db .Db:execute
     "INSERT INTO goals(id, object, predecessor, created_ms) VALUES (?, ?, ?, ?)"
-    goal/id digest (if ($void? goal/predecessor) nil goal/predecessor) ($os/wall_ms))
+    goal/id digest goal/predecessor ($os/wall_ms))
   nil)
 
 # Create a new history: a project folder, the goal, a rendered blank root
@@ -273,7 +289,7 @@
   (candidate .put "intent" "Blank canvas.")
   (publish evolution candidate ^evaluation evaluation ^quality "accepted" ^kind "root"
     ^reason "The initial blank scene.")
-  (let policy_digest (if ($absent? rules) nil (put_node project rules)))
+  (let policy_digest (if ($absent? rules) nil else (put_node project rules)))
   (in_transaction project
     (fn []
       (project/db .Db:execute
@@ -291,14 +307,13 @@
   (let saved (read_canonical ($fs/read_text ($path/join root "render-profile.gene"))))
   (let current (profile_manifest profile))
   (let legacy ($absent? saved/fingerprint))
-  (if (|| (!= project/record/render_profile profile/id)
-          (!= (profile_fingerprint ^legacy legacy saved) (profile_fingerprint ^legacy legacy current)))
+  (if (|| (!= project/record/render_profile profile/id) (!= (profile_fingerprint ^legacy legacy saved) (profile_fingerprint ^legacy legacy current)))
     # Switching profiles is explicit: old evidence is never reinterpreted.
-    (store_failure "profile_mismatch"
-      "The renderer configuration differs from the saved project profile; use the original profile or explicitly migrate the project."
-      ^detail profile/id))
+    (store_failure ^detail profile/id
+      "profile_mismatch"
+      "The renderer configuration differs from the saved project profile; use the original profile or explicitly migrate the project."))
   (Evolution ^project project ^profile profile)
-  catch Any
+  catch Error
     (close_project project)
     (fail $err)))
 
@@ -353,14 +368,13 @@
                   ^actor actor : Str = "user"] : Any
   (let line (line_row evolution line_id))
   (if (!= line/kind "working")
-    (store_failure "invalid_line" $"${line_id} is not a working line" ^detail line_id))
+    (store_failure ^detail line_id "invalid_line" $"${line_id} is not a working line"))
   (let draft (begin evolution line/head))
   (let allocated (?? prefix (allocate_prefix evolution)))
   (let result
     (apply_to_draft evolution draft patch ^prefix allocated ^policy (policy_of evolution line)
       ^expected_goal line/goal))
-  (if result/noop
-    (reject "no_op" "the patch changes nothing" ^target line_id))
+  (if result/noop (reject ^target line_id "no_op" "the patch changes nothing"))
   (let candidate
     (stage evolution {^id line/head} result ^goal line/goal ^actor actor))
   (let evaluation
@@ -378,17 +392,18 @@
   (let project evolution/project)
   (let row (revision_row evolution revision_id))
   (if_not (valid_id? name)
-    (store_failure "invalid_line" "a line name is a letter followed by letters, digits, _ or -"
-      ^detail name))
+    (store_failure ^detail name
+      "invalid_line"
+      "a line name is a letter followed by letters, digits, _ or -"))
   (let rules (validate_policy policy))
-  (let checked (if ($absent? goal) nil (validate_goal goal)))
-  (let policy_digest (if ($absent? rules) nil (put_node project rules)))
+  (let checked (if ($absent? goal) nil else (validate_goal goal)))
+  (let policy_digest (if ($absent? rules) nil else (put_node project rules)))
   (in_transaction project
     (fn []
       (if_not ($absent? (project/db .Db:query_one "SELECT id FROM lines WHERE id = ?" name))
-        (store_failure "line_exists" $"a line named ${name} already exists" ^detail name))
+        (store_failure ^detail name "line_exists" $"a line named ${name} already exists"))
       (if_not ($absent? checked) (store_goal evolution checked))
-      (let goal_id (if ($absent? checked) row/goal checked/id))
+      (let goal_id (if ($absent? checked) row/goal else checked/id))
       (project/db .Db:execute
         "INSERT INTO lines(id, kind, head, goal, origin, policy, version, created_ms) VALUES (?, 'working', ?, ?, ?, ?, 0, ?)"
         name revision_id goal_id revision_id policy_digest ($os/wall_ms))
@@ -403,8 +418,9 @@
     (var number ($math/max (+ count 1) (+ (next_number evolution/project "next_goal") 1)))
     (var id "")
     (loop
-      (set id (if (< number 10) $"goal-0${number}" $"goal-${number}"))
-      (if ($absent? ((db_of evolution) .Db:query_one "SELECT id FROM goals WHERE id = ?" id)) (break))
+      (set id (if (< number 10) $"goal-0${number}" else $"goal-${number}"))
+      (if ($absent? ((db_of evolution) .Db:query_one "SELECT id FROM goals WHERE id = ?" id))
+        (break))
       (set number (+ number 1)))
     (meta_put evolution/project "next_goal" ($to_str number))
     id)))
@@ -417,7 +433,7 @@
   (line_row evolution line_id)
   (in_transaction project
     (fn []
-      (if (&& (! ($absent? expected_goal)) (!= (/goal (line_row evolution line_id)) expected_goal))
+      (if (&& (! ($absent? expected_goal)) (!= ((Path "goal") (line_row evolution line_id)) expected_goal))
         (store_failure "stale_goal" "The line's goal changed while planning."))
       (store_goal evolution checked)
       (project/db .Db:execute "UPDATE lines SET goal = ?, version = version + 1 WHERE id = ?"
@@ -436,8 +452,9 @@
     (fn []
       (let current (metadata_version evolution))
       (if (&& (! ($absent? expected_version)) (!= expected_version current))
-        (store_failure "stale_version"
-          $"the selection changed (version ${current}); refresh and choose again" ^detail current))
+        (store_failure ^detail current
+          "stale_version"
+          $"the selection changed (version ${current}); refresh and choose again"))
       (meta_put project "selected" revision_id)
       (meta_put project "metadata_version" ($to_str (+ current 1)))
       (append_event project "selection_changed" nil revision_id `(event ^revision %revision_id))
@@ -477,7 +494,7 @@
   (while (!= current from)
     (let parents (parents_of evolution current))
     (if (== parents/.size 0)
-      (store_failure "not_an_ancestor" $"${from} is not an ancestor of ${to}" ^detail from))
+      (store_failure ^detail from "not_an_ancestor" $"${from} is not an ancestor of ${to}"))
     (set current parents/0)
     (trail .push current))
   ($reverse trail))
@@ -514,7 +531,7 @@
   (for id in ($drop trail 1)
     (let row (revision_row evolution id))
     (if ($absent? row/normalized)
-      (store_failure "not_replayable" $"${id} has no stored operations" ^detail id))
+      (store_failure ^detail id "not_replayable" $"${id} has no stored operations"))
     (let line ((db_of evolution) .Db:query_one "SELECT policy FROM lines WHERE head = ?" id))
     (var scene_ok false)
     (var svg_ok false)
@@ -527,25 +544,30 @@
       (set scene result/scene)
       (set scene_ok (== result/digest row/scene))
       (let manifest (verify_bundle project row/render))
-      (if_yes (raster? scene)
+      (if (raster? scene)
         (let staging (new_staging project))
         (try
-          (let rendered (render_scene evolution/profile scene staging ^assets (fn [digest] (get_asset project digest))))
+          (let rendered
+            (render_scene ^assets (fn [digest] (get_asset project digest))
+              evolution/profile
+              scene
+              staging))
           (set pixel_ok (== rendered/pixel_digest manifest/pixel))
           (set png_ok (== rendered/png_digest row/image))
           (set render_ok (&& pixel_ok png_ok))
-        ensure (remove_tree staging)))
+        ensure
+          (remove_tree staging)))
       (for artifact in (children_named manifest "artifact")
         (if (== artifact/kind "scene.svg")
           (set svg_ok (== (digest_of (scene_svg result/scene)) artifact/digest))))
       (if_not (raster? scene) (set render_ok svg_ok))
     catch DomainError
-      (set problem $"${$err/code}: ${$err/message}")
+      (set problem $"${$err/code}: ${$err/.message}")
     catch RenderError
-      (set problem $"${$err/code}: ${$err/message}"))
+      (set problem $"${$err/code}: ${$err/.message}"))
     (steps .push {^revision id ^scene_ok scene_ok ^render_ok render_ok
-      ^svg_ok (if (raster? scene) nil svg_ok) ^pixel_ok pixel_ok ^png_ok png_ok ^problem problem})
-    (if_yes (&& ($absent? first_mismatch) (! (&& scene_ok render_ok)))
+      ^svg_ok (if (raster? scene) nil else svg_ok) ^pixel_ok pixel_ok ^png_ok png_ok ^problem problem})
+    (if (&& ($absent? first_mismatch) (! (&& scene_ok render_ok)))
       (set first_mismatch id)
       # Later steps replay from the stored snapshot, so one mismatch does not
       # hide the state of the rest of the path.
@@ -558,10 +580,16 @@
   (if (&& (raster_profile? evolution/profile) (!= format "png"))
     (store_failure "invalid_format" "Raster paintings export as PNG."))
   (let kind
-    (if (== format "svg") "scene.svg"
-      (if (== format "pdf") "scene.pdf"
-        (if (== format "png") "observation.png"
-          (store_failure "invalid_format" "export format is svg, pdf, or png" ^detail format)))))
+    (if (== format "svg")
+      "scene.svg"
+    else
+      (if (== format "pdf")
+        "scene.pdf"
+      else
+        (if (== format "png")
+          "observation.png"
+        else
+          (store_failure ^detail format "invalid_format" "export format is svg, pdf, or png")))))
   (verify_bundle evolution/project row/render)
   ($fs/write_bytes_atomic destination
     ($fs/read_bytes (artifact_path evolution/project row/render kind)))
@@ -573,7 +601,7 @@
   (try
     (let prefix ($path/join staging "crop"))
     (let crop (render_crop evolution/profile revision_view/scene
-      (if (raster? revision_view/scene) revision_view/png_path revision_view/pdf_path) prefix rectangle))
+      (if (raster? revision_view/scene) revision_view/png_path else revision_view/pdf_path) prefix rectangle))
     (crop .put "bytes" ($fs/read_bytes $"${prefix}.png"))
     crop
   ensure

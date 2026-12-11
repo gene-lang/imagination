@@ -1,16 +1,16 @@
 # Section 17.1: history invariants, publication, forks, and exact replay.
-(import $test [describe it assert_equal run])
-(import $db/sqlite [Db])
-(import [scratch test_profile error_code error_of fixture_patch patch_from] ^from "./support")
-(import [read_domain canonical scene_digest digest_of] ^from "../src/scene")
-(import [validate_goal build_evaluation] ^from "../src/evaluation")
-(import [create_evolution open_evolution close_evolution value view lines line_row revisions
+(import $test/[describe it assert_equal run])
+(import $db/sqlite/[Db])
+(import scratch test_profile error_code error_of fixture_patch patch_from ^from "./support")
+(import read_domain canonical scene_digest digest_of ^from "../src/scene")
+(import validate_goal build_evaluation ^from "../src/evaluation")
+(import create_evolution open_evolution close_evolution value view lines line_row revisions
          commit_patch fork change_goal compare replay_exact select selected metadata_version
          begin apply_to_draft stage publish allocate_prefix id_taken? export_artifact
-         revision_row parents_of record_review path_between goal_of] ^from "../src/evolution")
-(import [get_object object_path recover events_after artifact_path] ^from "../src/store")
-(import [png_size] ^from "../src/render")
-(import [children_named] ^from "../src/types")
+         revision_row parents_of record_review path_between goal_of ^from "../src/evolution")
+(import get_object object_path recover events_after artifact_path ^from "../src/store")
+(import png_size ^from "../src/render")
+(import children_named ^from "../src/types")
 
 (fn goal [] : Any
   (validate_goal

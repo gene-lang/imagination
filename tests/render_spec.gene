@@ -1,13 +1,13 @@
 # Section 17.4: the SVG -> PDF -> PNG route, its checks, and its failures.
-(import $test [describe it assert_equal run])
-(import [fixture_scene fixture_text scene_with scratch test_profile error_of] ^from "./support")
-(import [canonical digest_of scene_digest read_canonical] ^from "../src/scene")
-(import [scene_svg] ^from "../src/svg")
-(import [render_scene render_crop render_direct png_size output_size view_box_to_png
-         profile_id] ^from "../src/render")
-(import [pdf_info pdf_fonts] ^from "../src/adapters/poppler")
-(import [replay_normalized] ^from "../src/patch")
-(import [kind_of children_named] ^from "../src/types")
+(import $test/[describe it assert_equal run])
+(import fixture_scene fixture_text scene_with scratch test_profile error_of ^from "./support")
+(import canonical digest_of scene_digest read_canonical ^from "../src/scene")
+(import scene_svg ^from "../src/svg")
+(import render_scene render_crop render_direct png_size output_size view_box_to_png
+         profile_id ^from "../src/render")
+(import pdf_info pdf_fonts ^from "../src/adapters/poppler")
+(import replay_normalized ^from "../src/patch")
+(import kind_of children_named ^from "../src/types")
 
 (let package_root ($path/parent ($path/parent this_mod/.path)))
 
@@ -22,7 +22,7 @@
 # A copy of the shared profile with one tool replaced by a stub.
 (fn broken_profile [field : Str, stub : Str] : Any
   (var profile {})
-  (for [key value] in (test_profile) (profile .put ($to_str key) value))
+  (map_for [key value] in (test_profile) (profile .put ($to_str key) value))
   (profile .put field ($path/join package_root $"fixtures/tools/${stub}"))
   profile)
 
@@ -170,11 +170,11 @@
     (for step in (children_named record "step")
       (let normalized (($body step) .first))
       (if_not ($absent? normalized)
-        (set scene (/scene (replay_normalized scene normalized))))
+        (set scene ((Path "scene") (replay_normalized scene normalized))))
       (assert_equal (scene_digest scene) step/scene $"scene digest of ${step/id}")
       (assert_equal (digest_of (scene_svg scene)) step/svg $"SVG digest of ${step/id}")
       # Pixel identity holds only inside the same pinned render profile.
-      (if_yes same_tools
+      (if same_tools
         (let bundle (render_scene profile scene (scratch "replay")))
         (assert_equal bundle/png_digest step/png $"PNG digest of ${step/id}"))
       (set replayed (+ replayed 1)))

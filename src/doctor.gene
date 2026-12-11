@@ -2,12 +2,12 @@
 # drawing run starts (design section 7.6).
 (mod imagination_doctor)
 
-(import [RenderError kind_of] ^from "./types")
-(import [normalize_scene read_domain canonical] ^from "./scene")
-(import [open_profile render_scene profile_manifest png_size] ^from "./render")
-(import [run_tool] ^from "./adapters/process")
-(import [font_environment] ^from "./adapters/rsvg")
-(import [pdf_fonts pdf_info] ^from "./adapters/poppler")
+(import RenderError kind_of ^from "./types")
+(import normalize_scene read_domain canonical ^from "./scene")
+(import open_profile render_scene profile_manifest png_size ^from "./render")
+(import run_tool ^from "./adapters/process")
+(import font_environment ^from "./adapters/rsvg")
+(import pdf_fonts pdf_info ^from "./adapters/poppler")
 
 (const fixture_scene "(scene ^schema 1 ^width 400 ^height 300 ^view_box [0 0 400 300] ^background \"#ffffff\"
   (defs)
@@ -60,10 +60,10 @@
       (record name true detail)
       true
     catch RenderError
-      (record name false $err/message)
+      (record name false $err/.message)
       false
-    catch Any
-      (record name false $err/message)
+    catch Error
+      (record name false $err/.message)
       false))
 
   (var profile nil)
@@ -71,8 +71,7 @@
     (fn []
       (set profile (open_profile work_dir))
       $"rsvg-convert ${profile/rsvg_version} at ${profile/rsvg}; Poppler ${profile/poppler_version} at ${profile/pdftocairo}"))
-  (if ($absent? profile)
-    (return {^!ok ^checks checks ^manifest nil}))
+  (if ($absent? profile) (return {^!ok ^checks checks ^manifest nil}))
 
   (attempt "flags"
     (fn []
@@ -81,8 +80,8 @@
                      ["-png" "-singlefile" "-scale-to-x" "-scale-to-y" "-antialias" "-transp" "-x" "-W"])
         (missing .push flag))
       (if (> missing/.size 0)
-        (fail (RenderError ^code "missing_dependency" ^stage "flags"
-          ^message $"required flags are not supported: ${($str/join missing \" \")}" ^detail missing)))
+        (fail
+          (RenderError ^code "missing_dependency" ^stage "flags" ^_msg ($to_str "required flags are not supported: " ($str/join missing " ")) ^detail missing)))
       "rsvg-convert and pdftocairo accept the flags the profile uses"))
 
   (attempt "fonts"
@@ -96,9 +95,8 @@
       (let scene (normalize_scene (read_domain fixture_scene ^head "scene")))
       (let bundle (render_scene profile scene out))
       (if (!= bundle/manifest/embedded_fonts/.size 4)
-        (fail (RenderError ^code "unbundled_font" ^stage "pdf_fonts"
-          ^message $"expected the four bundled faces in the fixture PDF, found ${bundle/manifest/embedded_fonts}"
-          ^detail nil)))
+        (fail
+          (RenderError ^code "unbundled_font" ^stage "pdf_fonts" ^_msg $"expected the four bundled faces in the fixture PDF, found ${bundle/manifest/embedded_fonts}" ^detail nil)))
       $"one-page PDF and a ${bundle/width} x ${bundle/height} PNG with the four bundled faces embedded"))
 
   (attempt "font_isolation"
@@ -110,13 +108,12 @@
         (run_tool "svg_to_pdf" profile/rsvg ["-f" "pdf" "-o" pdf_path svg_path]
           ^environment (font_environment profile/fonts_conf)))
       (if (!= result/status 0)
-        (fail (RenderError ^code "stage_failed" ^stage "font_isolation"
-          ^message $"rsvg-convert failed: ${result/stderr}" ^detail nil)))
+        (fail
+          (RenderError ^code "stage_failed" ^stage "font_isolation" ^_msg $"rsvg-convert failed: ${result/stderr}" ^detail nil)))
       (for font in (pdf_fonts profile/pdffonts pdf_path)
         (if_not (profile/bundled_names .contains? font/name)
-          (fail (RenderError ^code "unbundled_font" ^stage "font_isolation"
-            ^message $"a system font was reached: ${font/name}. Font isolation is not working."
-            ^detail font/name))))
+          (fail
+            (RenderError ^code "unbundled_font" ^stage "font_isolation" ^_msg $"a system font was reached: ${font/name}. Font isolation is not working." ^detail font/name))))
       "an unbundled family resolves inside the bundled directory; no system font is reached"))
 
   (attempt "png_header"
@@ -125,17 +122,23 @@
       $"PNG header reports ${size/0} x ${size/1}"))
 
   (if ($absent? transport)
-    (checks .push {^name "image_transport" ^^ok ^^skipped
-                   ^detail "skipped: no model is configured (set OPENROUTER_API_KEY or ANTHROPIC_API_KEY, or run codex login)"})
+    (checks .push
+      {
+        ^name "image_transport"
+        ^^ok
+        ^^skipped
+        ^detail "skipped: no model is configured (set OPENROUTER_API_KEY or ANTHROPIC_API_KEY, or run codex login)"})
+  else
     (attempt "image_transport" transport))
 
-  {^ok healthy ^checks checks ^manifest (if healthy (profile_manifest profile) nil)})
+  {^ok healthy ^checks checks ^manifest (if healthy (profile_manifest profile) else nil)})
 
 (fn print_doctor [report] : Nil
   (for check in report/checks
-    (let mark (if check/ok (if (== check/skipped true) "skip" "ok  ") "FAIL"))
+    (let mark (if check/ok (if (== check/skipped true) "skip" else "ok  ") else "FAIL"))
     ($println $"[${mark}] ${check/name}: ${check/detail}"))
   ($println (if report/ok
-    "All checks passed."
-    "Some checks failed. Fix them before starting a drawing run."))
+              "All checks passed."
+            else
+              "Some checks failed. Fix them before starting a drawing run."))
   nil)

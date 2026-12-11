@@ -6,18 +6,18 @@
 # describe, so a client never hears of a revision that was not published.
 (mod imagination_jobs)
 
-(import $db/sqlite [Db])
-(import [StoreError ModelError DomainError RenderError kind_of text_of children_named] ^from "./types")
-(import [canonical read_canonical] ^from "./scene")
-(import [validate_goal build_evaluation] ^from "./evaluation")
-(import [in_transaction append_event next_number store_failure put_node get_node]
+(import $db/sqlite/[Db])
+(import StoreError ModelError DomainError RenderError kind_of text_of children_named ^from "./types")
+(import canonical read_canonical ^from "./scene")
+(import validate_goal build_evaluation ^from "./evaluation")
+(import in_transaction append_event next_number store_failure put_node get_node
   ^from "./store")
-(import [Evolution view line_row policy_of goal_of stage publish record_review
-         allocate_prefix id_taken? crop_of change_goal next_goal_id] ^from "./evolution")
-(import [DrawingSession run_drawing plan_goal budgets_from] ^from "./agent")
-(import [VisionAgent] ^from "./adapters/model")
-(import [note event_line first_line] ^from "./log")
-(import [load_reference] ^from "./raster/reference")
+(import Evolution view line_row policy_of goal_of stage publish record_review
+         allocate_prefix id_taken? crop_of change_goal next_goal_id ^from "./evolution")
+(import DrawingSession run_drawing plan_goal budgets_from ^from "./agent")
+(import VisionAgent ^from "./adapters/model")
+(import note event_line first_line ^from "./log")
+(import load_reference ^from "./raster/reference")
 
 # One run's session on one working line of an Evolution.
 (type EvolutionSession
@@ -26,7 +26,7 @@
 (type BudgetAgent ^props {^evolution Any ^run Str ^agent Any ^config Any?})
 
 (fn budget_failure [message : Str]
-  (fail (ModelError ^code "budget_exhausted" ^message message ^detail nil)))
+  (fail (ModelError ^code "budget_exhausted" ^_msg message ^detail nil)))
 
 (fn deadline_of [row, budgets]
   (?? budgets/deadline_ms (+ row/created_ms budgets/max_wall_ms)))
@@ -39,7 +39,8 @@
     (let total (read_canonical row/usage))
     (let end (deadline_of row budgets))
     (if (>= ($os/wall_ms) end) (budget_failure "The run's time budget is used up."))
-    (if (>= total/calls budgets/max_model_calls) (budget_failure "The run's model-call budget is used up."))
+    (if (>= total/calls budgets/max_model_calls)
+      (budget_failure "The run's model-call budget is used up."))
     (let calls (+ total/calls 1))
     (let input total/input) (let output total/output)
     (project/db .Db:execute "UPDATE runs SET usage = ?, updated_ms = ? WHERE id = ?"
@@ -51,20 +52,26 @@
   (let result (scope
     (let call (spawn ^lane root
       (match purpose
-        (when "plan" (wrapper/agent .VisionAgent:plan request))
-        (when "evaluate" (wrapper/agent .VisionAgent:evaluate request))
-        (else (wrapper/agent .VisionAgent:decide request)))))
+        when "plan"
+          (wrapper/agent .VisionAgent:plan request)
+        when "evaluate"
+          (wrapper/agent .VisionAgent:evaluate request)
+        else
+          (wrapper/agent .VisionAgent:decide request))))
     (let timer (spawn ^lane root
       (do ($sleep ($math/max 0 (- deadline ($os/wall_ms)))) (expired .set true) call/.cancel)))
     (try call/.join ensure timer/.cancel timer/.join)))
   (var reply nil)
-  (match result ^!exhaustive
-    (when (TaskOutcome/ok value) (set reply value))
-    (when (TaskOutcome/error error) (fail error))
-    (when (TaskOutcome/panic message) (panic message))
-    (when TaskOutcome/cancelled
+  (match ^!exhaustive result
+    when (TaskOutcome/ok value)
+      (set reply value)
+    when (TaskOutcome/error error)
+      (fail error)
+    when (TaskOutcome/panic message)
+      (panic message)
+    when TaskOutcome/cancelled
       (if expired/.get (budget_failure "The run's time budget expired during a model call."))
-      (fail (ModelError ^code "cancelled" ^message "The model call was cancelled." ^detail nil))))
+      (fail (ModelError ^code "cancelled" ^_msg "The model call was cancelled." ^detail nil)))
   (in_transaction project (fn []
     (let total (read_canonical (/usage (run_row wrapper/evolution wrapper/run))))
     (let input (+ total/input (?? reply/usage/input 0)))
@@ -83,22 +90,25 @@
 # Maps become (record ...) nodes so a run event has a canonical form.
 (fn as_data [value] : Any
   (if (== ($head value) Map)
-    (then
-      (var props {})
-      (for [name item] in value (props .put ($to_str name) (as_data item)))
-      ($node/rebuild `(record) ^props props))
-    (elif (== ($head value) List)
-      (var items [])
-      (for item in value (items .push (as_data item)))
-      items)
-    (elif ($absent? value) nil)
-    (else value)))
+    (var props {})
+    (map_for [name item] in value
+      (props .put ($to_str name) (as_data item)))
+    ($node/rebuild ^props props `(record))
+  elif (== ($head value) List)
+    (var items [])
+    (for item in value
+      (items .push (as_data item)))
+    items
+  elif ($absent? value)
+    nil
+  else
+    value))
 
 (fn db_of [evolution] : Any evolution/project/db)
 
 (fn run_row [evolution, run_id : Str] : Any
   (let row ((db_of evolution) .Db:query_one "SELECT * FROM runs WHERE id = ?" run_id))
-  (if ($absent? row) (store_failure "unknown_run" $"there is no run ${run_id}" ^detail run_id))
+  (if ($absent? row) (store_failure ^detail run_id "unknown_run" $"there is no run ${run_id}"))
   row)
 
 (fn runs [evolution] : Any
@@ -111,10 +121,13 @@
 (fn run_events [evolution, run_id : Str, ^kind kind = nil] : Any
   (if ($absent? kind)
     ((db_of evolution) .Db:query
-      "SELECT id, kind, body, created_ms FROM run_events WHERE run = ? ORDER BY id" run_id)
+      "SELECT id, kind, body, created_ms FROM run_events WHERE run = ? ORDER BY id"
+      run_id)
+  else
     ((db_of evolution) .Db:query
       "SELECT id, kind, body, created_ms FROM run_events WHERE run = ? AND kind = ? ORDER BY id"
-      run_id kind)))
+      run_id
+      kind)))
 
 # What the model was actually shown on the newest call of a run: the submitted
 # image digests, sizes, and preprocessing, plus the model and usage.
@@ -123,7 +136,7 @@
     ((db_of evolution) .Db:query_one
       "SELECT body FROM run_events WHERE run = ? AND kind = 'model_call' ORDER BY id DESC LIMIT 1"
       run_id))
-  (if ($absent? row) nil (read_canonical row/body)))
+  (if ($absent? row) nil else (read_canonical row/body)))
 
 (impl DrawingSession for EvolutionSession
   (message reference [resource] : Any
@@ -180,10 +193,9 @@
     (let project self/evolution/project)
     (let run self/run)
     (if (== kind "run_finished")
-      (then
-        (let total (read_canonical (/usage (run_row self/evolution run))))
-        (data .put "calls" total/calls)
-        (data .put "usage" {^input total/input ^output total/output})))
+      (let total (read_canonical ((Path "usage") (run_row self/evolution run))))
+      (data .put "calls" total/calls)
+      (data .put "usage" {^input total/input ^output total/output}))
     (let body (as_data data))
     (let line (event_line kind data))
     (if_not ($absent? line) (note $"${project/record/name} ${run}" line))
@@ -195,30 +207,40 @@
         (if (["no_op" "render_failed"] .contains? kind)
           (project/db .Db:execute
             "UPDATE runs SET iteration = iteration + 1, updated_ms = ? WHERE id = ?"
-            ($os/wall_ms) run))
-        (if_yes (== kind "phase_changed")
-          (project/db .Db:execute "UPDATE runs SET phase = ?, updated_ms = ? WHERE id = ?"
-            data/phase ($os/wall_ms) run)
+            ($os/wall_ms)
+            run))
+        (if (== kind "phase_changed")
+          (project/db .Db:execute
+            "UPDATE runs SET phase = ?, updated_ms = ? WHERE id = ?"
+            data/phase
+            ($os/wall_ms)
+            run)
           (append_event project "phase_changed" run nil body))
         # What the run is doing right now, for the browser's status line.
         (let activity
-          (if (== kind "model_request") $"asking the model (call ${data/call})"
-            (if (== kind "model_call") "checking the reply"
-              (if (== kind "candidate_rendered") $"reviewing ${data/revision}" nil))))
-        (if_yes (! ($absent? activity))
-          (project/db .Db:execute "UPDATE runs SET phase = ?, updated_ms = ? WHERE id = ?"
-            activity ($os/wall_ms) run)
-          (append_event project "phase_changed" run nil
-            `(event ^phase %activity)))
+          (if (== kind "model_request")
+            $"asking the model (call ${data/call})"
+          else
+            (if (== kind "model_call")
+              "checking the reply"
+            else
+              (if (== kind "candidate_rendered") $"reviewing ${data/revision}" else nil))))
+        (if (! ($absent? activity))
+          (project/db .Db:execute
+            "UPDATE runs SET phase = ?, updated_ms = ? WHERE id = ?"
+            activity
+            ($os/wall_ms)
+            run)
+          (append_event project "phase_changed" run nil `(event ^phase %activity)))
         # Repairs and failures reach the browser as notes.
-        (if_yes (&& (! ($absent? line))
-                    (["invalid_response" "invalid_patch" "render_failed" "model_failed"
-                      "no_op" "done_refused" "inspection_limit" "reply_closed"] .contains? kind))
+        (if (&& (! ($absent? line)) (["invalid_response" "invalid_patch" "render_failed" "model_failed" "no_op" "done_refused" "inspection_limit" "reply_closed"] .contains? kind))
           (append_event project "run_note" run nil `(event ^kind %kind ^message %line)))
-        (if_yes (|| (== kind "invalid_response") (== kind "invalid_patch")
-                    (== kind "render_failed") (== kind "model_failed"))
-          (project/db .Db:execute "UPDATE runs SET last_error = ?, updated_ms = ? WHERE id = ?"
-            $"${kind}: ${(?? data/message \"\")}" ($os/wall_ms) run))))
+        (if (|| (== kind "invalid_response") (== kind "invalid_patch") (== kind "render_failed") (== kind "model_failed"))
+          (project/db .Db:execute
+            "UPDATE runs SET last_error = ?, updated_ms = ? WHERE id = ?"
+            ($to_str kind ": " (?? data/message ""))
+            ($os/wall_ms)
+            run))))
     nil)
 
   (message crop [revision, rectangle] : Any
@@ -251,12 +273,16 @@
         (let latest (run_row self/evolution self/run))
         (var remaining nil)
         (if (!= latest/steering instruction)
-          (then
-            (let prefix $"${instruction}\n")
-            (if_not (&& (== ($head latest/steering) Str) ($str/starts_with? latest/steering prefix))
-              (store_failure "steering_conflict" "The queued instruction changed while planning."))
-            (let offset ($str/byte_size prefix))
-            (set remaining ($str/slice_bytes latest/steering offset (- ($str/byte_size latest/steering) offset)))))
+          (let prefix
+            ($to_str
+              instruction
+              """
+"""))
+          (if_not (&& (== ($head latest/steering) Str) ($str/starts_with? latest/steering prefix))
+            (store_failure "steering_conflict" "The queued instruction changed while planning."))
+          (let offset ($str/byte_size prefix))
+          (set remaining
+            ($str/slice_bytes latest/steering offset (- ($str/byte_size latest/steering) offset))))
         ((db_of self/evolution) .Db:execute
           "UPDATE runs SET steering = ?, goal = ?, updated_ms = ? WHERE id = ?"
           remaining goal_id ($os/wall_ms) self/run)))
@@ -273,7 +299,7 @@
 
 (fn budgets_node [budgets] : Any
   (var props {})
-  (for [name value] in budgets (props .put ($to_str name) value))
+  (map_for [name value] in budgets (props .put ($to_str name) value))
   ($node/rebuild `(budgets) ^props props))
 
 # Create a run on a working line. `expected_head` is the head the caller saw:
@@ -284,17 +310,18 @@
   (let project evolution/project)
   (let line (line_row evolution line_id))
   (if (!= line/kind "working")
-    (store_failure "invalid_line" $"${line_id} is not a working line" ^detail line_id))
+    (store_failure ^detail line_id "invalid_line" $"${line_id} is not a working line"))
   (if (&& (! ($absent? expected_head)) (!= expected_head line/head))
-    (store_failure "stale_head"
-      $"line ${line_id} is at ${line/head}, not ${expected_head}" ^detail line/head))
+    (store_failure ^detail line/head
+      "stale_head"
+      $"line ${line_id} is at ${line/head}, not ${expected_head}"))
   (let limits (budgets_from (policy_of evolution line) budgets))
   (in_transaction project
     (fn []
       (if_not ($absent? (active_run evolution line_id))
-        (store_failure "line_busy" $"line ${line_id} already has an active run" ^detail line_id))
+        (store_failure ^detail line_id "line_busy" $"line ${line_id} already has an active run"))
       (let number (+ (next_number project "next_run") 1))
-      (let id (if (< number 10) $"run-0${number}" $"run-${number}"))
+      (let id (if (< number 10) $"run-0${number}" else $"run-${number}"))
       (let now ($os/wall_ms))
       (limits .put "deadline_ms" (+ now limits/max_wall_ms))
       (project/db .Db:execute
@@ -313,13 +340,13 @@
   (let project evolution/project)
   (let row (run_row evolution run_id))
   (let guarded (BudgetAgent ^evolution evolution ^run run_id ^agent agent
-    ^config (try agent/config catch Any nil)))
+    ^config (try agent/config catch Fault nil)))
   (let session
     (EvolutionSession ^evolution evolution ^agent guarded ^run run_id ^line row/line
       ^state {^goal row/goal}))
   (let limits (read_canonical row/budgets))
   (var budgets {})
-  (for [name value] in ($props limits) (budgets .put ($to_str name) value))
+  (map_for [name value] in ($props limits) (budgets .put ($to_str name) value))
   # A resumed run keeps the edits it already spent.
   (budgets .put "max_iterations" ($math/max 0 (- budgets/max_iterations row/iteration)))
   (let used (read_canonical row/usage))
@@ -331,10 +358,10 @@
     (set outcome
       (run_drawing session guarded (goal_of evolution row/goal)
         ^policy (policy_of evolution line) ^budgets budgets))
-  catch Any
+  catch Throwable
     (set outcome
       {^status "failed" ^revision (/head (line_row evolution row/line))
-       ^reason $"The run stopped on an unexpected error: ${$err/message}"
+       ^reason $"The run stopped on an unexpected error: ${$err/.message}"
        ^remaining [] ^iterations 0 ^calls 0 ^usage {^input 0 ^output 0}}))
   (let revision outcome/revision)
   (let remaining outcome/remaining)
@@ -342,9 +369,10 @@
     (fn []
       (let latest (run_row evolution run_id))
       (if (&& (== outcome/status "complete") (! ($absent? latest/steering)))
-        (then
-          (outcome .put "status" "partial")
-          (outcome .put "reason" "New instructions arrived while finishing; they remain queued for resume.")))
+        (outcome .put "status" "partial")
+        (outcome .put
+          "reason"
+          "New instructions arrived while finishing; they remain queued for resume."))
       (let status outcome/status)
       (let reason outcome/reason)
       (let usage (read_canonical latest/usage))
@@ -362,9 +390,11 @@
 # history is untouched.
 (fn cancel_run [evolution, run_id : Str] : Any
   (let row (run_row evolution run_id))
-  (if_yes (== row/status "running")
+  (if (== row/status "running")
     ((db_of evolution) .Db:execute
-      "UPDATE runs SET cancel_requested = 1, updated_ms = ? WHERE id = ?" ($os/wall_ms) run_id))
+      "UPDATE runs SET cancel_requested = 1, updated_ms = ? WHERE id = ?"
+      ($os/wall_ms)
+      run_id))
   (run_row evolution run_id))
 
 # Record a goal instruction for the run's next safe iteration boundary. An
@@ -374,9 +404,16 @@
   (in_transaction evolution/project (fn []
   (let row (run_row evolution run_id))
   (if (!= row/status "running")
-    (store_failure "run_finished" $"run ${run_id} is ${row/status}" ^detail row/status))
+    (store_failure ^detail row/status "run_finished" $"run ${run_id} is ${row/status}"))
   (let text ($str/trim instruction))
-  (let queued (if ($absent? row/steering) text $"${row/steering}\n${text}"))
+  (let queued (if ($absent? row/steering)
+                text
+              else
+                ($to_str
+                  row/steering
+                  """
+"""
+                  text)))
   (if (|| (== text "") (> ($str/byte_size queued) 2000))
     (store_failure "invalid_instruction" "the waiting instructions are 1 to 2000 bytes of text"))
   ((db_of evolution) .Db:execute "UPDATE runs SET steering = ?, updated_ms = ? WHERE id = ?"
@@ -390,13 +427,13 @@
   (let project evolution/project)
   (let row (run_row evolution run_id))
   (if (== row/status "running")
-    (store_failure "line_busy" $"run ${run_id} is already running" ^detail run_id))
+    (store_failure ^detail run_id "line_busy" $"run ${run_id} is already running"))
   (if (== row/status "complete")
-    (store_failure "run_finished" $"run ${run_id} is complete" ^detail run_id))
+    (store_failure ^detail run_id "run_finished" $"run ${run_id} is complete"))
   (in_transaction project
     (fn []
       (if_not ($absent? (active_run evolution row/line))
-        (store_failure "line_busy" $"line ${row/line} already has an active run" ^detail row/line))
+        (store_failure ^detail row/line "line_busy" $"line ${row/line} already has an active run"))
       (project/db .Db:execute
         "UPDATE runs SET status = 'running', phase = 'starting', reason = '', cancel_requested = 0, pending = NULL, updated_ms = ? WHERE id = ?"
         ($os/wall_ms) run_id)

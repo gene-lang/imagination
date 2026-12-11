@@ -1,20 +1,21 @@
 # Reference images are immutable guidance assets. They are decoded only while
 # planning new strokes, never sampled by the repaint interpreter.
 (mod imagination_raster_reference)
-(import [decode_png RasterError dependencies] ^from "." ^pkg "raster")
-(import [reject RenderError] ^from "../types")
-(import [digest_of] ^from "../scene")
-(import [put_asset get_asset new_staging remove_tree] ^from "../store")
+(import decode_png RasterError dependencies ^from "." ^pkg "raster")
+(import reject RenderError ^from "../types")
+(import digest_of ^from "../scene")
+(import put_asset get_asset new_staging remove_tree ^from "../store")
 
 (fn decode [project, profile, bytes]
-  (if (!= profile/id "raster-cairo-linear/v2") (reject "unsupported_schema" "reference guidance requires a textured painting project"))
+  (if (!= profile/id "raster-cairo-linear/v2")
+    (reject "unsupported_schema" "reference guidance requires a textured painting project"))
   (let staging (new_staging project))
   (try
     (if (!= profile/native/dependencies (dependencies profile/native/worker))
       (reject "profile_mismatch" "reference decoder libraries changed"))
     (decode_png profile/native bytes staging)
   catch RasterError
-    (fail (RenderError ^code "invalid_reference" ^stage "reference_decode" ^message $err/message ^detail nil))
+    (fail (RenderError ^code "invalid_reference" ^stage "reference_decode" ^_msg $err/.message ^detail nil))
   ensure (remove_tree staging)))
 
 (fn reference_resource [project, profile, bytes, id : Str, label : Str]

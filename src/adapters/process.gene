@@ -4,7 +4,7 @@
 # no interpolation, a wall-clock limit, and a cap on captured output.
 (mod imagination_process)
 
-(import [RenderError] ^from "../types")
+(import RenderError ^from "../types")
 
 (const env_program "/usr/bin/env")
 (const output_cap 262144)
@@ -15,26 +15,28 @@
 (fn run_tool [stage : Str, cmd : Str, args, ^timeout_ms timeout_ms : Int = 10000,
               ^dir dir : Str = "", ^environment environment = []] : Any
   (if_not ($fs/exists? cmd)
-    (fail (RenderError ^code "missing_dependency" ^stage stage
-      ^message $"${stage}: ${cmd} does not exist" ^detail cmd)))
+    (fail
+      (RenderError ^code "missing_dependency" ^stage stage ^_msg $"${stage}: ${cmd} does not exist" ^detail cmd)))
   (var program cmd)
   (var argv [])
-  (if_yes (> environment/.size 0)
+  (if (> environment/.size 0)
     (set program env_program)
-    (for entry in environment (argv .push entry))
+    (for entry in environment
+      (argv .push entry))
     (argv .push cmd))
   (for arg in args (argv .push arg))
   (let result
     (try
       (if (== dir "")
-        ($os/exec program argv... ^timeout_ms timeout_ms ^max_bytes output_cap)
-        ($os/exec program argv... ^timeout_ms timeout_ms ^max_bytes output_cap ^dir dir))
-    catch Any
+        ($os/exec ^timeout_ms timeout_ms ^max_bytes output_cap program argv...)
+      else
+        ($os/exec ^timeout_ms timeout_ms ^max_bytes output_cap ^dir dir program argv...))
+    catch Error
       (fail (RenderError ^code "missing_dependency" ^stage stage
-        ^message $"${stage}: could not start ${cmd}: ${$err/message}" ^detail cmd))))
+        ^_msg $"${stage}: could not start ${cmd}: ${$err/.message}" ^detail cmd))))
   (if result/timed_out
-    (fail (RenderError ^code "stage_timeout" ^stage stage
-      ^message $"${stage}: ${cmd} exceeded ${timeout_ms} ms" ^detail cmd)))
+    (fail
+      (RenderError ^code "stage_timeout" ^stage stage ^_msg $"${stage}: ${cmd} exceeded ${timeout_ms} ms" ^detail cmd)))
   result)
 
 # Run a tool and require exit status 0.
@@ -42,9 +44,8 @@
                  ^dir dir : Str = "", ^environment environment = []] : Any
   (let result (run_tool stage cmd args ^timeout_ms timeout_ms ^dir dir ^environment environment))
   (if (!= result/status 0)
-    (fail (RenderError ^code "stage_failed" ^stage stage
-      ^message $"${stage}: ${cmd} exited with status ${result/status}: ${($str/trim result/stderr)}"
-      ^detail {^status result/status ^stderr result/stderr})))
+    (fail
+      (RenderError ^code "stage_failed" ^stage stage ^_msg $"${stage}: ${cmd} exited with status ${result/status}: ${($str/trim result/stderr)}" ^detail {^status result/status ^stderr result/stderr})))
   result)
 
 # The first existing path among the candidates, or nil.
@@ -58,8 +59,7 @@
 # Resolve a tool to a fixed absolute path: an explicit override first, then
 # the usual installation directories. PATH is never searched at run time.
 (fn resolve_tool [name : Str, override] : Any
-  (if_not ($absent? override)
-    (return (if ($fs/exists? override) override nil)))
+  (if_not ($absent? override) (return (if ($fs/exists? override) override else nil)))
   (var candidates [])
   (for directory in tool_directories (candidates .push $"${directory}/${name}"))
   (first_existing candidates))

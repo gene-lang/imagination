@@ -5,8 +5,8 @@
 # when the wording changes: it is recorded with every model call.
 (mod imagination_prompts)
 
-(import [schema_reference] ^from "../scene_schema")
-(import [limits] ^from "../types")
+(import schema_reference ^from "../scene_schema")
+(import limits ^from "../types")
 
 (const prompt_version "agent/v1")
 
@@ -87,8 +87,15 @@ Rules
 
 (fn planner_prompt [^media media = "svg-scene/v1"] : Str
   (if (["raster" "raster-painting/v1" "painterly" "raster-painting/v2"] .contains? media)
-    $"${planner_contract}\nThis project uses deterministic raster painting: layers, path fills, linear/radial gradients, masks and pressure brushes. There is no text primitive: quoted lettering must be a visual requirement, never a structural ^text requirement. Preserve the requested goal honestly even when the medium makes it difficult."
-    $"${planner_contract}\nThis project uses SVG shapes, paths, gradients and text."))
+    ($to_str
+      planner_contract
+      """
+This project uses deterministic raster painting: layers, path fills, linear/radial gradients, masks and pressure brushes. There is no text primitive: quoted lettering must be a visual requirement, never a structural ^text requirement. Preserve the requested goal honestly even when the medium makes it difficult.""")
+  else
+    ($to_str
+      planner_contract
+      """
+This project uses SVG shapes, paths, gradients and text.""")))
 
 (const reviewer_contract "You review one rendered picture against a goal. Judge only what is visible in the image.
 

@@ -1,13 +1,13 @@
 # Section 17.2: the agent protocol, driven by saved responses.
-(import $test [describe it assert_equal run])
-(import [scratch test_profile error_code scene_with] ^from "./support")
-(import [read_domain read_canonical canonical digest_of] ^from "../src/scene")
-(import [fixture_agent VisionAgent] ^from "../src/adapters/model")
-(import [validate_goal build_evaluation completion read_review accept_candidate]
+(import $test/[describe it assert_equal run])
+(import scratch test_profile error_code scene_with ^from "./support")
+(import read_domain read_canonical canonical digest_of ^from "../src/scene")
+(import fixture_agent VisionAgent ^from "../src/adapters/model")
+(import validate_goal build_evaluation completion read_review accept_candidate
   ^from "../src/evaluation")
-(import [run_drawing read_response DrawingSession] ^from "../src/agent")
-(import [create_run] ^from "../src/rundir")
-(import [children_named kind_of] ^from "../src/types")
+(import run_drawing read_response DrawingSession ^from "../src/agent")
+(import create_run ^from "../src/rundir")
+(import children_named kind_of ^from "../src/types")
 
 (fn goal [] : Any
   (validate_goal
@@ -41,7 +41,7 @@
 (fn events_of [run, kind : Str] : Any
   (var found [])
   (for line in ($str/split ($fs/read_text ($path/join run/root "events.gene")) "\n")
-    (if_yes (!= line "")
+    (if (!= line "")
       (let event (read_canonical line))
       (if (== event/kind kind) (found .push event))))
   found)
@@ -89,7 +89,7 @@
     (fn bare [answer] : Any
       (fn [input]
         (var context {})
-        (for [name value] in input/context (context .put ($to_str name) value))
+        (map_for [name value] in input/context (context .put ($to_str name) value))
         (context .put "image" (($str/split input/context/image ":") .last))
         (answer {^context context})))
     (let agent (fixture_agent [(bare first_edit) (bare (done "pass" "pass"))]))

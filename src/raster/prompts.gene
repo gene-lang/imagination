@@ -1,6 +1,6 @@
 (mod imagination_raster_prompts)
-(import [registry] ^from "./schema")
-(import [sorted_keys] ^from "../types")
+(import registry ^from "./schema")
+(import sorted_keys ^from "../types")
 
 (const contract "You paint by editing an inert Gene painting program. The application repaints the entire program from a fresh canvas after every edit and shows you the resulting PNG. Judge the actual pixels. Never write executable code, SVG, image URLs, or shader code.
 
@@ -64,5 +64,5 @@ Attached reference resources identify immutable PNGs shown separately in the inp
       (let rule ((registry .get kind) .get name))
       (fields .push $"^${name}:${rule/0}"))
     (if (|| (== version 2) (!= kind "reference"))
-      (lines .push $"${kind}: ${($str/join fields \" \")}")))
+      (lines .push ($to_str kind ": " ($str/join fields " ")))))
   ($str/join lines "\n"))

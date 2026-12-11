@@ -1,10 +1,10 @@
 # Section 17.1: bounded errors for malformed scenes, and canonical identity.
-(import $test [describe it assert_equal run])
-(import [scene_with scene_from fixture_scene error_code error_of] ^from "./support")
-(import [normalize_scene read_domain canonical scene_digest read_canonical index_scene
-         world_bounds blank_scene] ^from "../src/scene")
-(import [scene_svg] ^from "../src/svg")
-(import [limits] ^from "../src/types")
+(import $test/[describe it assert_equal run])
+(import scene_with scene_from fixture_scene error_code error_of ^from "./support")
+(import normalize_scene read_domain canonical scene_digest read_canonical index_scene
+         world_bounds blank_scene ^from "../src/scene")
+(import scene_svg ^from "../src/svg")
+(import limits ^from "../src/types")
 
 (fn rejected [children : Str] : Str
   (error_code (fn [] (scene_with children))))

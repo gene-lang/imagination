@@ -8,26 +8,22 @@
 # A rejected scene, patch, or response. `code` is the stable machine name;
 # `operation_index`, `target`, `field` and `expected` locate the failure so a
 # caller never has to infer it from the message.
-(type DomainError ^props {
-  ^message Str ^code Str ^operation_index Any ^target Any ^field Any ^expected Any})
-(impl Error for DomainError)
+(type DomainError : Error ^props {
+  ^code Str ^operation_index Any ^target Any ^field Any ^expected Any})
 
 # A failed conversion stage. `stage` names the stage that failed.
-(type RenderError ^props {^message Str ^code Str ^stage Str ^detail Any})
-(impl Error for RenderError)
+(type RenderError : Error ^props {^code Str ^stage Str ^detail Any})
 
 # A failed history or persistence operation.
-(type StoreError ^props {^message Str ^code Str ^detail Any})
-(impl Error for StoreError)
+(type StoreError : Error ^props {^code Str ^detail Any})
 
 # A failed model call or an unusable provider configuration.
-(type ModelError ^props {^message Str ^code Str ^detail Any})
-(impl Error for ModelError)
+(type ModelError : Error ^props {^code Str ^detail Any})
 
 (fn reject [code : Str, message : Str,
             ^index index = nil, ^target target = nil, ^field field = nil,
             ^expected expected = nil]
-  (fail (DomainError ^message message ^code code ^operation_index index
+  (fail (DomainError ^_msg message ^code code ^operation_index index
           ^target target ^field field ^expected expected)))
 
 # Starting limits from section 15. They are checked before expensive work.
@@ -74,12 +70,13 @@
   (var text "")
   (for part in field
     (if (== ($head part) Str)
-      (set text (if (== text "") $"^${part}" $"${text}.${part}"))
+      (set text (if (== text "") $"^${part}" else $"${text}.${part}"))
+    else
       (set text $"${text}[${part}]")))
   text)
 
 (fn kind_of [value] : Str
-  (if (node? value) ($to_str ($head value)) ""))
+  (if (node? value) ($to_str ($head value)) else ""))
 
 (fn str? [value] : Bool (== ($head value) Str))
 (fn list? [value] : Bool (== ($head value) List))
@@ -98,7 +95,7 @@
 # Property names in sorted order: PropMap iteration follows insertion.
 (fn sorted_keys [props] : Any
   (var names [])
-  (for [key value] in props (names .push ($to_str key)))
+  (map_for [key value] in props (names .push ($to_str key)))
   ($order/sort names))
 
 # The first child with this head, or nil.

@@ -1,10 +1,10 @@
-(import $test [describe it assert_equal run])
-(import [blank_program normalize_program grid] ^from "../src/raster/schema")
-(import [canonical read_domain] ^from "../src/scene")
-(import [open_raster_profile render_program] ^from "../src/raster/render")
-(import [scratch] ^from "./support")
-(import [apply_program_patch] ^from "../src/raster/patch")
-(import [error_code] ^from "./support")
+(import $test/[describe it assert_equal run])
+(import blank_program normalize_program grid ^from "../src/raster/schema")
+(import canonical read_domain ^from "../src/scene")
+(import open_raster_profile render_program ^from "../src/raster/render")
+(import scratch ^from "./support")
+(import apply_program_patch ^from "../src/raster/patch")
+(import error_code ^from "./support")
 
 (fn painting [resources : Str, layers : Str, ^background background = "#00000000", ^width width = 1, ^height height = 1]
   (normalize_program (read_domain
@@ -64,10 +64,10 @@
     (let bad (read_domain "(patch ^schema 1 ^id \"p\" ^base \"r0\" ^goal \"g\" (intent \"layer\") (insert_layer ^before \"gone\" (layer ^id \"new-layer\")))" ^head "patch"))
     (assert_equal (error_code (fn [] (apply_program_patch base bad ^expected_base "r0" ^prefix "new-"))) "stale_anchor")))
 
-(import [create_evolution open_evolution close_evolution commit_patch view fork line_row replay_exact crop_of export_artifact compare] ^from "../src/evolution")
-(import [fixture_agent] ^from "../src/adapters/model")
-(import [start_run execute_run model_view] ^from "../src/jobs")
-(import [new_workbench revision_json] ^from "../src/server")
+(import create_evolution open_evolution close_evolution commit_patch view fork line_row replay_exact crop_of export_artifact compare ^from "../src/evolution")
+(import fixture_agent ^from "../src/adapters/model")
+(import start_run execute_run model_view ^from "../src/jobs")
+(import new_workbench revision_json ^from "../src/server")
 
 (fn raster_goal []
   (read_domain "(goal ^id \"goal-01\" ^request \"Paint a bright red mark.\" (requirement ^id \"subject\" ^strength \"hard\" ^check \"visual\" \"A bright red mark is visible.\"))" ^head "goal"))
@@ -130,8 +130,8 @@
       (assert_equal submitted/1/digest (/image (view evo "r001")))
     ensure (close_evolution evo))))
 
-(import [grid_decimal digest_of] ^from "../src/scene")
-(import [put_asset get_asset] ^from "../src/store")
+(import grid_decimal digest_of ^from "../src/scene")
+(import put_asset get_asset ^from "../src/store")
 (describe "raster validation and locks"
   (it "writes normalized binary-grid values as exact terminating decimals" []
     (assert_equal (grid_decimal (/ 1.0 65536)) "0.0000152587890625")
@@ -174,7 +174,7 @@
     (assert_equal ($binary/to_list ($fs/read_bytes ($path/join dir "pixels.rgba"))) [255 255 255 128])
     (assert_equal (error_code (fn [] (render_program (raster_profile) p (scratch "raster-changed") ^assets (fn [id] ($binary/from_list [127]))))) "invalid_asset")))
 
-(import [validate_goal structural_checks] ^from "../src/evaluation")
+(import validate_goal structural_checks ^from "../src/evaluation")
 (describe "structural evidence"
   (it "rejects unsupported structural requirements and never passes legacy unknown checks" []
     (let goal (read_domain "(goal ^id \"g\" ^request \"paint\" (requirement ^id \"subject\" ^strength \"hard\" ^check \"visual\" \"A subject.\") (requirement ^id \"edits\" ^strength \"hard\" ^check \"structural\" \"At least two edits.\"))" ^head "goal"))
@@ -195,7 +195,7 @@
     (assert_equal (error_code (fn [] (apply_program_patch p (patch_text "r0" "(move_layer ^target \"l\" ^position \"end\")") ^policy policy))) "locked_dependency")
     (assert_equal (error_code (fn [] (apply_program_patch p (patch_text "r0" "(replace_resource ^target \"m\" (mask ^id \"m\" (path (M 0 0) (L 8 0) (L 8 8) (Z))))") ^policy policy))) "locked_dependency")))
 
-(import [checked] ^from "." ^pkg "raster")
+(import checked ^from "." ^pkg "raster")
 (describe "native raster boundary"
   (it "rejects malformed requests independently of the Gene schema" []
     (let profile (raster_profile))

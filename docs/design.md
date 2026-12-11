@@ -804,7 +804,7 @@ The implementation is this repository. It follows the layout of Gene Harness (`e
 | `src/jobs.gene` | Run jobs, cancellation, persisted progress, event publication |
 | `src/adapters/` | Image-capable model transport, `rsvg-convert`, Poppler, SQLite, bounded process and file services |
 | `src/prompts/` | Versioned agent and evaluator templates generated from schemas |
-| `client/main.gene` | Web-profile entry with the `main [root : EventTarget] : Void` contract |
+| `client/main.gene` | Web-profile entry with the `main [root : EventTarget] : Nil` contract |
 | `client/api.gene` | Typed requests, event handling, artifact URLs, error handling |
 | `client/` components | Prompt composer, canvas, history graph, inspector, comparison |
 | `fixtures/` | Small scenes, patches, and saved model responses |
@@ -842,7 +842,7 @@ Implement only commands whose milestone is complete. `replay` is exact replay (s
 
 ### 14.2 Frontend stack
 
-The client is written in Gene's web profile, the same way as the `gene-harness` browser client. The server loads the client entry with `($web/load ".../client/main.gene")` and mounts it with `($web/script asset ^mount "root")`; the entry's contract is `main [root : EventTarget] : Void`. The compiled client, its dependencies, and its source maps are served as content-addressed assets by the application's own HTTP server. There is no Node toolchain, bundler, or authored JavaScript.
+The client is written in Gene's web profile, the same way as the `gene-harness` browser client. The server loads the client entry with `($web/load ".../client/main.gene")` and mounts it with `($web/script asset ^mount "root")`; the entry's contract is `main [root : EventTarget] : Nil`. The compiled client, its dependencies, and its source maps are served as content-addressed assets by the application's own HTTP server. There is no Node toolchain, bundler, or authored JavaScript.
 
 | Piece | Purpose |
 | --- | --- |

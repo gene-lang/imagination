@@ -1,8 +1,8 @@
 # The Codex transport: credentials, request shape, and stream parsing, with no
 # network. The token in these fixtures is fake.
-(import $test [describe it assert_equal run])
-(import [scratch error_code] ^from "./support")
-(import [codex_credentials codex_spec codex_reply] ^from "../src/adapters/codex")
+(import $test/[describe it assert_equal run])
+(import scratch error_code ^from "./support")
+(import codex_credentials codex_spec codex_reply ^from "../src/adapters/codex")
 
 (fn auth_file [text : Str] : Str
   (let path ($path/join (scratch "codex") "auth.json"))
@@ -22,9 +22,9 @@
   (it "refuses missing, malformed, and API-key-only files without echoing them" []
     (assert_equal (error_code (fn [] (codex_credentials "/nonexistent/auth.json"))) "invalid_config")
     (let broken (auth_file "{\"tokens\": {\"access_token\": \"secret-in-a-broken-file\""))
-    (let error (try (codex_credentials broken) catch Any $err))
+    (let error (try (codex_credentials broken) catch Error $err))
     (assert_equal error/code "invalid_config")
-    ($assert (! ($str/contains? error/message "secret-in-a-broken-file")) "a token must never reach a message")
+    ($assert (! ($str/contains? error/.message "secret-in-a-broken-file")) "a token must never reach a message")
     (assert_equal
       (error_code (fn [] (codex_credentials (auth_file "{\"OPENAI_API_KEY\":\"k\",\"tokens\":null}"))))
       "invalid_config")))

@@ -8,10 +8,10 @@
 # missing. SQLite is the transaction mechanism, not a second history.
 (mod imagination_store)
 
-(import $db/sqlite [open_file Db])
-(import [StoreError kind_of node? children_named] ^from "./types")
-(import [canonical digest_of read_canonical canonical_version] ^from "./scene")
-(import [media_id] ^from "./scene_schema")
+(import $db/sqlite/[open_file Db])
+(import StoreError kind_of node? children_named ^from "./types")
+(import canonical digest_of read_canonical canonical_version ^from "./scene")
+(import media_id ^from "./scene_schema")
 
 (const store_format 1)
 (var ^^private publication_gate ($cell false))
@@ -21,7 +21,7 @@
 (type Project ^props {^root Str ^db Any ^lock Any ^record Any ^hooks Any})
 
 (fn store_failure [code : Str, message : Str, ^detail detail = nil]
-  (fail (StoreError ^code code ^message message ^detail detail)))
+  (fail (StoreError ^code code ^_msg message ^detail detail)))
 
 (let schema_sql "
   CREATE TABLE meta (
@@ -123,11 +123,11 @@
 
 (fn hex_of [digest : Str] : Str
   (if_not (&& ($str/starts_with? digest "sha256:") (== ($str/byte_size digest) 71))
-    (store_failure "invalid_digest" $"${digest} is not a sha256 digest" ^detail digest))
+    (store_failure ^detail digest "invalid_digest" $"${digest} is not a sha256 digest"))
   (let hex ($str/slice_bytes digest 7 64))
   (for byte in ($bytes hex)
     (if_not (|| (&& (>= byte 48) (<= byte 57)) (&& (>= byte 97) (<= byte 102)))
-      (store_failure "invalid_digest" $"${digest} is not a sha256 digest" ^detail digest)))
+      (store_failure ^detail digest "invalid_digest" $"${digest} is not a sha256 digest")))
   hex)
 
 (fn object_path [project, digest : Str] : Str
@@ -140,7 +140,7 @@
 # artifact name, so a caller can never reach an arbitrary file.
 (fn artifact_path [project, bundle : Str, kind : Str] : Str
   (if_not (artifact_kinds .contains? kind)
-    (store_failure "invalid_artifact" $"${kind} is not an artifact kind" ^detail kind))
+    (store_failure ^detail kind "invalid_artifact" $"${kind} is not an artifact kind"))
   ($path/join (render_dir project bundle) kind))
 
 # A fresh staging directory owned by one operation.
@@ -152,8 +152,9 @@
 (fn remove_tree [path : Str] : Nil
   (if_not ($fs/exists? path) (return nil))
   (let info ($fs/info path ^!follow))
-  (if_yes (== info/kind "directory")
-    (for name in ($fs/list_dir path) (remove_tree ($path/join path name)))
+  (if (== info/kind "directory")
+    (for name in ($fs/list_dir path)
+      (remove_tree ($path/join path name)))
     ($fs/remove_dir path)
     (return nil))
   ($fs/remove path)
@@ -167,8 +168,7 @@
 (fn put_object [project, text : Str] : Str
   (let digest (digest_of text))
   (let path (object_path project digest))
-  (if_not ($fs/exists? path)
-    ($fs/write_text_atomic path text))
+  (if_not ($fs/exists? path) ($fs/write_text_atomic path text))
   digest)
 
 (fn put_node [project, node] : Str
@@ -177,15 +177,17 @@
 # Immutable grayscale mask assets. Bytes are verified on every read, just as
 # canonical text objects are; dimensions and sampling live in the program.
 (fn put_asset [project, bytes : Bytes] : Str
-  (if (> ($binary/size bytes) 4194304) (store_failure "asset_too_large" "mask assets are at most 4 MiB"))
+  (if (> ($binary/size bytes) 4194304)
+    (store_failure "asset_too_large" "mask assets are at most 4 MiB"))
   (let digest (digest_of bytes))
   (let directory ($path/join project/root "assets"))
   ($fs/make_dir directory)
   (let path ($path/join directory (hex_of digest)))
   (if ($fs/exists? path)
-    (then
-      (if (!= (digest_of ($fs/read_bytes path)) digest) (store_failure "corrupt_asset" "stored mask asset is corrupt")))
-    (else ($fs/write_bytes_atomic path bytes)))
+    (if (!= (digest_of ($fs/read_bytes path)) digest)
+      (store_failure "corrupt_asset" "stored mask asset is corrupt"))
+  else
+    ($fs/write_bytes_atomic path bytes))
   digest)
 
 (fn get_asset [project, digest : Str] : Bytes
@@ -200,10 +202,10 @@
 (fn get_object [project, digest : Str] : Str
   (let path (object_path project digest))
   (if_not ($fs/exists? path)
-    (store_failure "missing_object" $"object ${digest} is referenced but missing" ^detail digest))
+    (store_failure ^detail digest "missing_object" $"object ${digest} is referenced but missing"))
   (let text ($fs/read_text path))
   (if (!= (digest_of text) digest)
-    (store_failure "corrupt_object" $"object ${digest} does not match its digest" ^detail digest))
+    (store_failure ^detail digest "corrupt_object" $"object ${digest} does not match its digest"))
   text)
 
 (fn get_node [project, digest : Str] : Any
@@ -218,19 +220,14 @@
   (try
   (let target (render_dir project bundle/digest))
   (if ($fs/exists? target)
-    (then
-      (try
-        (verify_bundle project bundle/digest)
-        (return nil)
-      catch StoreError
-        # Never replace evidence already referenced by a committed revision.
-        (if (|| ($absent? project/db)
-                (! ($absent? (project/db .Db:query_one
-                  "SELECT id FROM revisions WHERE render = ? LIMIT 1" bundle/digest)))
-                (! ($absent? (project/db .Db:query_one
-                  "SELECT seq FROM events WHERE body LIKE ? LIMIT 1" $"%${bundle/digest}%"))))
-          (fail $err))
-        (remove_tree target))))
+    (try
+      (verify_bundle project bundle/digest)
+      (return nil)
+    catch StoreError
+      # Never replace evidence already referenced by a committed revision.
+      (if (|| ($absent? project/db) (! ($absent? (project/db .Db:query_one "SELECT id FROM revisions WHERE render = ? LIMIT 1" bundle/digest))) (! ($absent? (project/db .Db:query_one "SELECT seq FROM events WHERE body LIKE ? LIMIT 1" $"%${bundle/digest}%"))))
+        (fail $err))
+      (remove_tree target)))
   (set staging (new_staging project))
   (for artifact in (children_named bundle/manifest "artifact")
     (if_not (artifact_kinds .contains? artifact/kind)
@@ -255,29 +252,32 @@
 (fn verify_bundle_at [directory : Str, digest : Str] : Any
   (let manifest_path ($path/join directory "manifest.gene"))
   (if_not ($fs/exists? manifest_path)
-    (store_failure "missing_artifact" $"render ${digest} has no manifest" ^detail digest))
+    (store_failure ^detail digest "missing_artifact" $"render ${digest} has no manifest"))
   (let text ($fs/read_text manifest_path))
   (if (!= (digest_of text) digest)
-    (store_failure "corrupt_artifact" $"render manifest ${digest} does not match its digest"
-      ^detail digest))
+    (store_failure ^detail digest
+      "corrupt_artifact"
+      $"render manifest ${digest} does not match its digest"))
   (let manifest (read_canonical text))
   (for artifact in (children_named manifest "artifact")
     (if_not (artifact_kinds .contains? artifact/kind)
       (store_failure "invalid_artifact" "Unknown render artifact kind."))
     (let path ($path/join directory artifact/kind))
     (if_not ($fs/exists? path)
-      (store_failure "missing_artifact" $"render ${digest} is missing ${artifact/kind}"
-        ^detail artifact/kind))
+      (store_failure ^detail artifact/kind
+        "missing_artifact"
+        $"render ${digest} is missing ${artifact/kind}"))
     (if (!= (digest_of ($fs/read_bytes path)) artifact/digest)
-      (store_failure "corrupt_artifact"
-        $"${artifact/kind} of render ${digest} does not match its digest" ^detail artifact/kind)))
+      (store_failure ^detail artifact/kind
+        "corrupt_artifact"
+        $"${artifact/kind} of render ${digest} does not match its digest")))
   manifest)
 
 # ── meta ───────────────────────────────────────────────────────────────────
 
 (fn meta_get [project, key : Str] : Any
   (let row (project/db .Db:query_one "SELECT value FROM meta WHERE key = ?" key))
-  (if ($absent? row) nil row/value))
+  (if ($absent? row) nil else row/value))
 
 (fn meta_put [project, key : Str, value : Str] : Nil
   (project/db .Db:execute
@@ -288,7 +288,7 @@
 # Take the next value of a named counter. Call inside a transaction.
 (fn next_number [project, key : Str] : Int
   (let current (meta_get project key))
-  (let value (if ($absent? current) 0 ($parse/parse_int current)))
+  (let value (if ($absent? current) 0 else ($parse/parse_int current)))
   (meta_put project key ($to_str (+ value 1)))
   value)
 
@@ -314,14 +314,14 @@
 
 (fn last_event_seq [project] : Int
   (let row (project/db .Db:query_one "SELECT MAX(seq) AS seq FROM events"))
-  (if ($absent? row/seq) 0 row/seq))
+  (if ($absent? row/seq) 0 else row/seq))
 
 # ── opening ────────────────────────────────────────────────────────────────
 
 (fn open_database [root : Str, create : Bool] : Any
   (let path ($path/join root "index.sqlite"))
   (if (&& (! create) (! ($fs/exists? path)))
-    (store_failure "not_a_project" $"${root} has no index.sqlite" ^detail root))
+    (store_failure ^detail root "not_a_project" $"${root} has no index.sqlite"))
   (let db (open_file path ^create create ^busy_timeout_ms 5000))
   (db .Db:query_one "PRAGMA journal_mode=WAL")
   (db .Db:exec "PRAGMA synchronous=FULL")
@@ -330,21 +330,23 @@
 (fn claim [root : Str] : Any
   (let lock ($fs/try_lock ($path/join root "project.lock")))
   (if ($absent? lock)
-    (store_failure "project_busy" $"${root} is open in another process" ^detail root))
+    (store_failure ^detail root "project_busy" $"${root} is open in another process"))
   lock)
 
 # Create a new, empty project folder. Fails if one is already there.
 (fn create_project [root : Str, name : Str, profile_manifest] : Any
   (if ($fs/exists? ($path/join root "project.gene"))
-    (store_failure "exists" $"a project already exists at ${root}" ^detail root))
+    (store_failure ^detail root "exists" $"a project already exists at ${root}"))
   (for directory in ["" "objects" "renders" "staging" "exports"]
-    ($fs/make_dir (if (== directory "") root ($path/join root directory))))
+    ($fs/make_dir (if (== directory "") root else ($path/join root directory))))
   (let lock (claim root))
   (let id $"project-${($crypto/random_hex 8)}")
   (let created ($os/wall_ms))
   (let profile_id profile_manifest/id)
-  (let medium (if (== profile_id "raster-cairo-linear/v2") "raster-painting/v2"
-    (if (== profile_id "raster-cairo-linear/v1") "raster-painting/v1" media_id)))
+  (let medium (if (== profile_id "raster-cairo-linear/v2")
+                "raster-painting/v2"
+              else
+                (if (== profile_id "raster-cairo-linear/v1") "raster-painting/v1" else media_id)))
   (let record
     ($freeze
       `(project ^schema 1 ^id %id ^name %name ^media %medium
@@ -366,15 +368,15 @@
 (fn open_project [root : Str] : Any
   (let path ($path/join root "project.gene"))
   (if_not ($fs/exists? path)
-    (store_failure "not_a_project" $"${root} is not an imagination project" ^detail root))
+    (store_failure ^detail root "not_a_project" $"${root} is not an imagination project"))
   (let record (read_canonical ($fs/read_text path)))
   (if (|| (!= (kind_of record) "project") (!= record/schema 1))
-    (store_failure "unsupported_project" "project.gene has an unsupported schema" ^detail root))
+    (store_failure ^detail root "unsupported_project" "project.gene has an unsupported schema"))
   (let lock (claim root))
   (let db (open_database root false))
   (let project (Project ^root root ^db db ^lock lock ^record record ^hooks {}))
   (if (!= (meta_get project "format") ($to_str store_format))
-    (store_failure "unsupported_project" "the index has an unsupported format" ^detail root))
+    (store_failure ^detail root "unsupported_project" "the index has an unsupported format"))
   (recover project)
   project)
 
@@ -387,8 +389,9 @@
 # Returns the list of problems found; an empty list is a healthy project.
 (fn recover [project] : Any
   (let staging ($path/join project/root "staging"))
-  (if_yes ($fs/exists? staging)
-    (for name in ($fs/list_dir staging) (remove_tree ($path/join staging name))))
+  (if ($fs/exists? staging)
+    (for name in ($fs/list_dir staging)
+      (remove_tree ($path/join staging name))))
   ($fs/make_dir staging)
   # A run that was active when the process stopped cannot still be running.
   (project/db .Db:execute

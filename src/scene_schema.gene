@@ -5,7 +5,7 @@
 # generated from it, so the three cannot drift apart.
 (mod imagination_scene_schema)
 
-(import [reject limits str? list? int? number? node? kind_of field_label] ^from "./types")
+(import reject limits str? list? int? number? node? kind_of field_label ^from "./types")
 
 (const media_id "svg-scene/v1")
 (const scene_schema_version 1)
@@ -229,76 +229,75 @@
     (reject "invalid_field" $"${(field_label field)} must be ${expected}"
       ^target target ^field field ^expected expected ^index index))
   (if ($str/starts_with? type "enum:")
-    (then
-      (let options ($str/split ($str/slice_bytes type 5 (- ($str/byte_size type) 5)) "|"))
-      (if_not (&& (str? value) (options .contains? value))
-        (bad $"one of ${($str/join options \", \")}"))
-      (return value)))
+    (let options ($str/split ($str/slice_bytes type 5 (- ($str/byte_size type) 5)) "|"))
+    (if_not (&& (str? value) (options .contains? value))
+      (bad ($to_str "one of " ($str/join options ", "))))
+    (return value))
   (if ($str/starts_with? type "ref:")
-    (then
-      (if_not (valid_id? value) (bad "the ID of a definition"))
-      (return value)))
+    (if_not (valid_id? value) (bad "the ID of a definition"))
+    (return value))
   (match type
-    (when "num"
+    when "num"
       (if_not (finite? value) (bad type_docs/num))
-      (normal_number value))
-    (when "pos"
+      (normal_number value)
+    when "pos"
       (if_not (&& (finite? value) (> value 0)) (bad type_docs/pos))
-      (normal_number value))
-    (when "nonneg"
+      (normal_number value)
+    when "nonneg"
       (if_not (&& (finite? value) (>= value 0)) (bad type_docs/nonneg))
-      (normal_number value))
-    (when "unit"
+      (normal_number value)
+    when "unit"
       (if_not (&& (finite? value) (>= value 0) (<= value 1)) (bad type_docs/unit))
-      (normal_number value))
-    (when "blur"
+      (normal_number value)
+    when "blur"
       (if_not (&& (finite? value) (> value 0) (<= value limits/blur_std_dev))
         (bad $"a number above 0 and at most ${limits/blur_std_dev}"))
-      (normal_number value))
-    (when "color"
+      (normal_number value)
+    when "color"
       (if_not (&& (str? value) (! ($absent? ($regex/match color_pattern value))))
         (bad type_docs/color))
-      ($str/lower value))
-    (when "paint"
+      ($str/lower value)
+    when "paint"
       (if (== value "none") (return value))
       (if_not (&& (str? value) (! ($absent? ($regex/match color_pattern value))))
         (bad type_docs/paint))
-      ($str/lower value))
-    (when "vec2"
+      ($str/lower value)
+    when "vec2"
       (if_not (number_list? value 2) (bad type_docs/vec2))
-      (normal_numbers value))
-    (when "scale2"
+      (normal_numbers value)
+    when "scale2"
       (if_not (&& (number_list? value 2) (> value/0 0) (> value/1 0)) (bad type_docs/scale2))
-      (normal_numbers value))
-    (when "view_box"
+      (normal_numbers value)
+    when "view_box"
       (if_not (&& (number_list? value 4) (> value/2 0) (> value/3 0)) (bad type_docs/view_box))
-      (normal_numbers value))
-    (when "points"
+      (normal_numbers value)
+    when "points"
       (if_not (&& (list? value) (>= value/.size 2) (<= value/.size limits/points))
         (bad type_docs/points))
       (var points [])
       (for point in value
         (if_not (number_list? point 2) (bad type_docs/points))
         (points .push (normal_numbers point)))
-      points)
-    (when "label"
+      points
+    when "label"
       (if_not (&& (str? value) (<= ($str/byte_size value) limits/label_bytes) (printable? value))
         (bad $"a string of at most ${limits/label_bytes} bytes with no control characters"))
-      value)
-    (when "id"
+      value
+    when "id"
       (if_not (valid_id? value) (bad type_docs/id))
-      value)
-    (when "font"
+      value
+    when "font"
       (if_not (&& (str? value) ($has_key? fonts value)) (bad type_docs/font))
-      value)
-    (when "weight"
+      value
+    when "weight"
       (if_not (|| (== value 400) (== value 700)) (bad type_docs/weight))
-      value)
-    (when "canvas"
+      value
+    when "canvas"
       (if_not (&& (int? value) (>= value limits/canvas_min) (<= value limits/canvas_max))
         (bad $"a whole number from ${limits/canvas_min} to ${limits/canvas_max}"))
-      value)
-    (else (reject "unknown_type" $"unknown field type ${type}" ^field field ^index index))))
+      value
+    else
+      (reject ^field field ^index index "unknown_type" $"unknown field type ${type}")))
 
 # ── operations ─────────────────────────────────────────────────────────────
 
@@ -351,8 +350,13 @@
 
 (fn type_doc [type : Str] : Str
   (if ($str/starts_with? type "enum:")
-    (return ($str/join ($map ($str/split ($str/slice_bytes type 5 (- ($str/byte_size type) 5)) "|")
-                             (fn [option] $"\"${option}\"")) " | ")))
+    (return
+      ($str/join
+        ($map
+          ($str/split ($str/slice_bytes type 5 (- ($str/byte_size type) 5)) "|")
+          (fn [option]
+            $"\"${option}\""))
+        " | ")))
   (if ($str/starts_with? type "ref:")
     (return $"the ID of a ${($str/slice_bytes type 4 (- ($str/byte_size type) 4))} definition"))
   (?? (type_docs .get type) type))
@@ -371,10 +375,10 @@
   (for item in elements
     (var own [])
     (for candidate in item/fields
-      (if_yes (|| (== candidate/aspect "geometry") (== candidate/aspect "text")
-                  (&& (!= item/where "render") (!= candidate/aspect "semantic")))
-        (own .push $"^${candidate/name}${(if candidate/required \"*\" \"\")} ${(type_doc candidate/type)}")))
-    (lines .push $"- ${item/kind}: ${item/doc}${(if (== own/.size 0) \"\" \" Fields: \")}${($str/join own \"; \")}"))
+      (if (|| (== candidate/aspect "geometry") (== candidate/aspect "text") (&& (!= item/where "render") (!= candidate/aspect "semantic")))
+        (own .push
+          ($to_str "^" candidate/name (if candidate/required "*" else "") " " (type_doc candidate/type)))))
+    (lines .push $"- ${item/kind}: ${item/doc}${(if (== own/.size 0) \"\" else \" Fields: \")}${($str/join own \"; \")}"))
   (lines .push "")
   (lines .push "Fields shared by every drawable element (g, shapes, path, text):")
   (lines .push $"- ${(field_group_text \"Meaning\" semantic_fields)}")

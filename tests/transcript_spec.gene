@@ -5,22 +5,21 @@
 # must reach the same terminal status and the same final scene. Their
 # observed image digests are only reproducible under the same pinned render
 # profile, so a different toolchain skips the comparison rather than failing.
-(import $test [describe it assert_equal run])
-(import [scratch test_profile fixture_text] ^from "./support")
-(import [read_canonical canonical scene_digest] ^from "../src/scene")
-(import [fixture_agent] ^from "../src/adapters/model")
-(import [validate_goal] ^from "../src/evaluation")
-(import [create_evolution close_evolution line_row value revision_row] ^from "../src/evolution")
-(import [start_run execute_run] ^from "../src/jobs")
-(import [children_named] ^from "../src/types")
+(import $test/[describe it assert_equal run])
+(import scratch test_profile fixture_text ^from "./support")
+(import read_canonical canonical scene_digest ^from "../src/scene")
+(import fixture_agent ^from "../src/adapters/model")
+(import validate_goal ^from "../src/evaluation")
+(import create_evolution close_evolution line_row value revision_row ^from "../src/evolution")
+(import start_run execute_run ^from "../src/jobs")
+(import children_named ^from "../src/types")
 
 (fn saved_responses [name : Str] : Any
   (var responses [])
   (for line in ($str/split (fixture_text $"transcripts/${name}/events.gene") "\n")
-    (if_yes (!= line "")
+    (if (!= line "")
       (let event (read_canonical line))
-      (if (== event/kind "model_call")
-        (responses .push (/response (($body event) .first))))))
+      (if (== event/kind "model_call") (responses .push ((Path "response") (($body event) .first))))))
   responses)
 
 (fn same_tools? [name : Str] : Bool

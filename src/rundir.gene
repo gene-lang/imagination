@@ -6,32 +6,36 @@
 # application's Evolution replaces it.
 (mod imagination_rundir)
 
-(import [StoreError kind_of node? str? list? map? number? sorted_keys] ^from "./types")
-(import [canonical digest_of read_canonical] ^from "./scene")
-(import [blank_scene render_scene render_crop profile_manifest raster? raster_profile? profile_medium] ^from "./media")
-(import [build_evaluation] ^from "./evaluation")
-(import [DrawingSession] ^from "./agent")
-(import [note event_line] ^from "./log")
+(import StoreError kind_of node? str? list? map? number? sorted_keys ^from "./types")
+(import canonical digest_of read_canonical ^from "./scene")
+(import blank_scene render_scene render_crop profile_manifest raster? raster_profile? profile_medium ^from "./media")
+(import build_evaluation ^from "./evaluation")
+(import DrawingSession ^from "./agent")
+(import note event_line ^from "./log")
 
 (type RunDirectory ^props {^root Str ^profile Any ^state Any})
 
 (fn revision_name [number : Int] : Str
-  (if (< number 10) $"r00${number}" (if (< number 100) $"r0${number}" $"r${number}")))
+  (if (< number 10) $"r00${number}" else (if (< number 100) $"r0${number}" else $"r${number}")))
 
 # Maps become (record ^key value) nodes so a run event has a canonical form.
 (fn as_data [value] : Any
   (if (map? value)
-    (then
-      (var props {})
-      (for [name item] in value (props .put ($to_str name) (as_data item)))
-      ($node/rebuild `(record) ^props props))
-    (elif (list? value)
-      (var items [])
-      (for item in value (items .push (as_data item)))
-      items)
-    (elif (|| (node? value) (str? value) (number? value) (== value true) (== value false)) value)
-    (elif ($absent? value) nil)
-    (else ($to_str value))))
+    (var props {})
+    (map_for [name item] in value
+      (props .put ($to_str name) (as_data item)))
+    ($node/rebuild ^props props `(record))
+  elif (list? value)
+    (var items [])
+    (for item in value
+      (items .push (as_data item)))
+    items
+  elif (|| (node? value) (str? value) (number? value) (== value true) (== value false))
+    value
+  elif ($absent? value)
+    nil
+  else
+    ($to_str value)))
 
 (fn write_node [path : Str, node] : Nil
   ($fs/write_text_atomic path (canonical node))
@@ -49,7 +53,7 @@
 
 (fn write_revision [run, view] : Nil
   (let id view/id)
-  (let parents (if ($absent? view/parent) [] [view/parent]))
+  (let parents (if ($absent? view/parent) [] else [view/parent]))
   (let quality view/quality)
   (let scene (digest_of (canonical view/scene)))
   (let image view/image)
@@ -64,7 +68,7 @@
 (fn create_run [root : Str, profile, goal, ^width width : Int = 1024, ^height height : Int = 1024,
                 ^background background : Str = "#ffffff", ^quiet quiet : Bool = false] : Any
   (if ($fs/exists? ($path/join root "revisions"))
-    (fail (StoreError ^code "exists" ^message $"${root} already holds a run" ^detail root)))
+    (fail (StoreError ^code "exists" ^_msg $"${root} already holds a run" ^detail root)))
   ($fs/make_dir ($path/join root "revisions/r000"))
   ($fs/make_dir ($path/join root "crops"))
   (let run
@@ -89,7 +93,7 @@
 
 (impl DrawingSession for RunDirectory
   (message reference [resource] : Any
-    (fail (StoreError ^code "missing_reference" ^message "Use a project history to attach reference assets." ^detail resource/id)))
+    (fail (StoreError ^code "missing_reference" ^_msg "Use a project history to attach reference assets." ^detail resource/id)))
   (message head [] : Any self/state/head)
 
   (message allocate [] : Any
@@ -123,9 +127,9 @@
 
   (message publish [candidate, evaluation, accepted : Bool, reason : Str] : Any
     (var view {})
-    (for [name value] in candidate (view .put ($to_str name) value))
+    (map_for [name value] in candidate (view .put ($to_str name) value))
     (view .put "evaluation" evaluation)
-    (view .put "quality" (if accepted "accepted" "rejected"))
+    (view .put "quality" (if accepted "accepted" else "rejected"))
     (write_node ($path/join (revision_dir self view/id) "evaluation.gene") evaluation)
     (write_revision self view)
     (let advanced (&& accepted (== self/state/head/id candidate/parent)))
@@ -136,7 +140,7 @@
 
   (message publish_unreviewed [candidate] : Any
     (var view {})
-    (for [name value] in candidate (view .put ($to_str name) value))
+    (map_for [name value] in candidate (view .put ($to_str name) value))
     (view .put "quality" "unreviewed")
     (write_revision self view)
     (self .DrawingSession:event "revision_published"
@@ -148,8 +152,7 @@
     (write_node
       ($path/join (revision_dir self revision/id) $"review-${self/state/reviews}.gene")
       evaluation)
-    (if (== self/state/head/id revision/id)
-      (self/state/head .put "evaluation" evaluation))
+    (if (== self/state/head/id revision/id) (self/state/head .put "evaluation" evaluation))
     (self .DrawingSession:event "review_recorded" {^revision revision/id})
     nil)
 
@@ -160,9 +163,9 @@
     (let body (as_data data))
     (let line (canonical `(event ^seq %sequence ^kind %kind ^at %at %body)))
     (let path ($path/join self/root "events.gene"))
-    (let existing (if ($fs/exists? path) ($fs/read_text path) ""))
+    (let existing (if ($fs/exists? path) ($fs/read_text path) else ""))
     ($fs/write_text path $"${existing}${line}\n")
-    (if_yes (! self/state/quiet)
+    (if (! self/state/quiet)
       (let line (event_line kind data))
       (if_not ($absent? line) (note "spike" line)))
     nil)
@@ -170,7 +173,7 @@
   (message crop [revision, rectangle] : Any
     (let prefix ($path/join self/root $"crops/${revision/id}-${($crypto/random_hex 4)}"))
     (let crop (render_crop self/profile revision/scene
-      (if (raster? revision/scene) revision/png_path revision/pdf_path) prefix rectangle))
+      (if (raster? revision/scene) revision/png_path else revision/pdf_path) prefix rectangle))
     (crop .put "bytes" ($fs/read_bytes $"${prefix}.png"))
     crop)
 

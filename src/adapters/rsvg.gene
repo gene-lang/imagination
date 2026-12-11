@@ -2,7 +2,7 @@
 # comparison (design sections 7.6 and 7.7).
 (mod imagination_rsvg)
 
-(import [run_checked run_tool] ^from "./process")
+(import run_checked run_tool ^from "./process")
 
 # Font isolation. On macOS rsvg-convert selects fonts through CoreText and
 # ignores FONTCONFIG_FILE unless Pango is told to use fontconfig.

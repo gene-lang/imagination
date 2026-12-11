@@ -1,6 +1,6 @@
 # Shared helpers for the imagination specs.
-(import [normalize_scene read_domain blank_scene] ^from "../src/scene")
-(import [open_profile] ^from "../src/render")
+(import normalize_scene read_domain blank_scene ^from "../src/scene")
+(import open_profile ^from "../src/render")
 
 (let package_root ($path/parent ($path/parent this_mod/.path)))
 
@@ -32,8 +32,7 @@
 # One render profile for the whole test process: resolving tools and hashing
 # fonts once is enough.
 (fn test_profile [] : Any
-  (if_yes ($absent? shared_profile/.get)
-    (shared_profile .set (open_profile (scratch "profile"))))
+  (if ($absent? shared_profile/.get) (shared_profile .set (open_profile (scratch "profile"))))
   shared_profile/.get)
 
 # The code of the DomainError `body` raises, or "accepted" when it returns.
@@ -41,14 +40,14 @@
   (try
     (body)
     "accepted"
-  catch Any
+  catch Error
     (?? $err/code ($to_str ($head $err)))))
 
 (fn error_of [body] : Any
   (try
     (body)
     nil
-  catch Any
+  catch Error
     $err))
 
 (fn scene_with [children : Str] : Any

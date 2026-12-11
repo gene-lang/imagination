@@ -9,14 +9,14 @@
 # same checks without resolving anything again.
 (mod imagination_patch)
 
-(import [reject limits node? kind_of str? list? int? number? sorted_keys
-         child_named text_of DomainError field_label] ^from "./types")
-(import [element_spec field_spec canvas_field_spec check_value valid_id?
-         operation_spec clip_shape_kinds finite? normal_number] ^from "./scene_schema")
-(import [normalize_scene index_scene children_of with_children replace_node
+(import reject limits node? kind_of str? list? int? number? sorted_keys
+         child_named text_of DomainError field_label ^from "./types")
+(import element_spec field_spec canvas_field_spec check_value valid_id?
+         operation_spec clip_shape_kinds finite? normal_number ^from "./scene_schema")
+(import normalize_scene index_scene children_of with_children replace_node
          ancestors_of subtree_ids world_matrix local_matrix multiply invert
-         decompose tidy canonical digest_of scene_digest] ^from "./scene")
-(import [diff_scenes] ^from "./diff")
+         decompose tidy canonical digest_of scene_digest ^from "./scene")
+(import diff_scenes ^from "./diff")
 
 (const patch_schema_version 1)
 
@@ -27,16 +27,16 @@
   (var allowed [])
   (for name in names
     (if ($str/ends_with? name "?")
-      (then (allowed .push ($str/slice_bytes name 0 (- ($str/byte_size name) 1))))
-      (else
-        (allowed .push name)
-        (if_not ($has_key? props name)
-          (reject "missing_field" $"${(kind_of node)} needs ^${name}" ^index index
-            ^field [name])))))
+      (allowed .push ($str/slice_bytes name 0 (- ($str/byte_size name) 1)))
+    else
+      (allowed .push name)
+      (if_not ($has_key? props name)
+        (reject ^index index ^field [name] "missing_field" $"${(kind_of node)} needs ^${name}"))))
   (for name in (sorted_keys props)
     (if_not (allowed .contains? name)
-      (reject "unknown_field" $"${(kind_of node)} has no property ^${name}" ^index index
-        ^field [name])))
+      (reject ^index index ^field [name]
+        "unknown_field"
+        $"${(kind_of node)} has no property ^${name}")))
   nil)
 
 # Check the patch envelope and return {^id ^base ^goal ^intent ^operations}.
@@ -45,31 +45,29 @@
     (reject "invalid_patch" "expected a (patch ...) node"))
   (require_props patch ["schema" "id" "base" "goal"] nil)
   (if (!= patch/schema patch_schema_version)
-    (reject "unsupported_schema" $"patch ^schema must be ${patch_schema_version}"
-      ^field ["schema"]))
+    (reject ^field ["schema"] "unsupported_schema" $"patch ^schema must be ${patch_schema_version}"))
   (for name in ["id" "base" "goal"]
     (let value (($props patch) .get name))
     (if_not (&& (str? value) (> ($str/byte_size value) 0) (<= ($str/byte_size value) 128))
-      (reject "invalid_field" $"patch ^${name} must be a short string" ^field [name])))
+      (reject ^field [name] "invalid_field" $"patch ^${name} must be a short string")))
   (var intent nil)
   (var operations [])
   (for item in ($body patch)
     (if_not (node? item)
       (reject "invalid_patch" $"a patch holds an intent and operations; found ${item}"))
     (if (== (kind_of item) "intent")
-      (then
-        (if_not ($absent? intent) (reject "invalid_patch" "a patch has one intent"))
-        (let words ($body item))
-        (if_not (&& (== words/.size 1) (str? words/0) (== ($size ($props item)) 0)
-                    (<= ($str/byte_size words/0) 1000))
-          (reject "invalid_patch" "intent holds one short string" ^field ["intent"]))
-        (set intent words/0))
-      (else (operations .push item))))
+      (if_not ($absent? intent) (reject "invalid_patch" "a patch has one intent"))
+      (let words ($body item))
+      (if_not (&& (== words/.size 1) (str? words/0) (== ($map_size ($props item)) 0) (<= ($str/byte_size words/0) 1000))
+        (reject ^field ["intent"] "invalid_patch" "intent holds one short string"))
+      (set intent words/0)
+    else
+      (operations .push item)))
   (if ($absent? intent)
-    (reject "missing_field" "a patch needs an (intent \"...\") saying what the edit is meant to improve"
-      ^field ["intent"]))
-  (if (== operations/.size 0)
-    (reject "empty_patch" "a patch needs at least one operation"))
+    (reject ^field ["intent"]
+      "missing_field"
+      "a patch needs an (intent \"...\") saying what the edit is meant to improve"))
+  (if (== operations/.size 0) (reject "empty_patch" "a patch needs at least one operation"))
   (if (> operations/.size limits/operations)
     (reject "too_many_operations" $"a patch has at most ${limits/operations} operations"))
   {^id patch/id ^base patch/base ^goal patch/goal ^intent intent ^operations operations})
@@ -83,9 +81,11 @@
   (var locks [])
   (if ($absent? policy) (return locks))
   (for item in ($body policy)
-    (if_yes (&& (node? item) (== (kind_of item) "lock"))
+    (if (&& (node? item) (== (kind_of item) "lock"))
       (if_not (&& (str? item/target) (lock_scopes .contains? item/scope))
-        (reject "invalid_policy" $"a lock needs ^target and a ^scope of ${($str/join lock_scopes \", \")}"))
+        (reject
+          "invalid_policy"
+          ($to_str "a lock needs ^target and a ^scope of " ($str/join lock_scopes ", "))))
       (locks .push {^target item/target ^scope item/scope})))
   locks)
 
@@ -100,8 +100,7 @@
     nil)
   (fn walk [node] : Nil
     (note node)
-    (if (== (kind_of node) "g")
-      (for child in ($body node) (walk child)))
+    (if (== (kind_of node) "g") (for child in ($body node) (walk child)))
     nil)
   (let entry (entries .get id))
   (if ($absent? entry) (return found))
@@ -117,10 +116,11 @@
   (if ((ancestors_of entries locked) .contains? touched) (return "ancestor"))
   (if ((ancestors_of entries touched) .contains? locked) (return "descendant"))
   (let entry (entries .get touched))
-  (if_yes (&& (! ($absent? entry)) (!= entry/where "render"))
+  (if (&& (! ($absent? entry)) (!= entry/where "render"))
     # A definition, or something inside one: find the definition itself.
     (var top touched)
-    (for ancestor in (ancestors_of entries touched) (set top ancestor))
+    (for ancestor in (ancestors_of entries touched)
+      (set top ancestor))
     (if ((resources_of entries locked) .contains? top) (return "resource")))
   "none")
 
@@ -147,14 +147,23 @@
 # through an ancestor, a shared definition, or a move to another parent.
 (fn check_locks [draft, touched : Str, aspect : Str, index, field] : Nil
   (for lock in draft/locks
-    (if_yes ($has_key? draft/entries lock/target)
+    (if ($has_key? draft/entries lock/target)
       (let how (relation draft/entries touched lock/target))
-      (let rules ((lock_rules .get lock/scope) .get how))
-      (if_yes (&& (! ($absent? rules)) (rules .contains? aspect))
-        (reject "locked"
-          $"${lock/target} has a ${lock/scope} lock; this ${aspect} change to ${touched} (${how}) is not allowed"
-          ^index index ^target touched ^field field
-          ^expected $"no ${aspect} change affecting ${lock/target}"))))
+      (let rules (lock_rules .get lock/scope; .get how))
+      (if (&& (! ($absent? rules)) (rules .contains? aspect))
+        (reject ^index index ^target touched ^field field ^expected $"no ${aspect} change affecting ${lock/target}"
+          "locked"
+          ($to_str
+            lock/target
+            " has a "
+            lock/scope
+            " lock; this "
+            aspect
+            " change to "
+            touched
+            " ("
+            how
+            ") is not allowed")))))
   nil)
 
 # ── draft ──────────────────────────────────────────────────────────────────
@@ -169,11 +178,12 @@
 
 (fn entry_of [draft, id, index, ^what what : Str = "target"] : Any
   (if_not (str? id)
-    (reject "invalid_field" $"^${what} must be an object ID string" ^index index ^field [what]))
+    (reject ^index index ^field [what] "invalid_field" $"^${what} must be an object ID string"))
   (let entry (draft/entries .get id))
   (if ($absent? entry)
-    (reject "unknown_target" $"there is no object ${id} in the scene" ^index index ^target id
-      ^field [what] ^expected "an existing object ID"))
+    (reject ^index index ^target id ^field [what] ^expected "an existing object ID"
+      "unknown_target"
+      $"there is no object ${id} in the scene"))
   entry)
 
 (fn note_effect [draft, effect] : Nil
@@ -195,8 +205,9 @@
     (return ($into (children_of draft/scene draft/entries parent) [])))
   (let entry (entry_of draft parent index ^what "parent"))
   (if_not (container_kind? entry/kind)
-    (reject "not_a_container" $"${parent} is a ${entry/kind}, which cannot hold children"
-      ^index index ^target parent ^field ["parent"]))
+    (reject ^index index ^target parent ^field ["parent"]
+      "not_a_container"
+      $"${parent} is a ${entry/kind}, which cannot hold children"))
   ($into ($body entry/node) []))
 
 (fn inserted [items, position : Int, item] : Any
@@ -217,18 +228,20 @@
   (let children (parent_children draft parent index))
   (let position primitive/index)
   (if_not (&& (int? position) (>= position 0) (<= position children/.size))
-    (reject "invalid_placement" "the insert index is outside the parent" ^index index
-      ^target parent ^field ["index"]))
+    (reject ^index index ^target parent ^field ["index"]
+      "invalid_placement"
+      "the insert index is outside the parent"))
   (let nodes ($body primitive))
   (if_not (&& (== nodes/.size 1) (node? nodes/0))
-    (reject "invalid_node" "insert holds exactly one node" ^index index))
+    (reject ^index index "invalid_node" "insert holds exactly one node"))
   (let node nodes/0)
   (if_not (valid_id? node/id)
-    (reject "invalid_id" "the new node needs a valid ^id" ^index index ^field ["id"]))
+    (reject ^index index ^field ["id"] "invalid_id" "the new node needs a valid ^id"))
   (for id in (new_ids node index)
     (if ($has_key? draft/entries id)
-      (reject "duplicate_id" $"the ID ${id} already exists; a new object needs a new ID"
-        ^index index ^target id ^field ["id"])))
+      (reject ^index index ^target id ^field ["id"]
+        "duplicate_id"
+        $"the ID ${id} already exists; a new object needs a new ID")))
   (if (!= parent "scene") (check_locks draft parent "children" index ["children"]))
   (commit draft (with_children draft/scene parent (inserted children position node)))
   (let id node/id)
@@ -241,16 +254,17 @@
 (fn new_ids [node, index] : Any
   (var ids [])
   (fn walk [item] : Nil
-    (if_yes (&& (node? item) (! ($absent? (element_spec (kind_of item)))))
+    (if (&& (node? item) (! ($absent? (element_spec (kind_of item)))))
       (if_not (valid_id? item/id)
-        (reject "invalid_id" $"every ${(kind_of item)} needs a valid ^id" ^index index
-          ^field ["id"]))
+        (reject ^index index ^field ["id"]
+          "invalid_id"
+          $"every ${(kind_of item)} needs a valid ^id"))
       (if (ids .contains? item/id)
-        (reject "duplicate_id" $"the ID ${item/id} is used twice in the new node" ^index index
-          ^target item/id ^field ["id"]))
+        (reject ^index index ^target item/id ^field ["id"]
+          "duplicate_id"
+          $"the ID ${item/id} is used twice in the new node"))
       (ids .push item/id)
-      (if (container_kind? (kind_of item))
-        (for child in ($body item) (walk child))))
+      (if (container_kind? (kind_of item)) (for child in ($body item) (walk child))))
     nil)
   (walk node)
   ids)
@@ -272,27 +286,28 @@
 
 (fn field_name [field, index] : Str
   (if_not (&& (list? field) (>= field/.size 1) (str? field/0))
-    (reject "invalid_field" "^field is a list starting with a field name, such as [\"fill\"]"
-      ^index index ^field ["field"]))
+    (reject ^index index ^field ["field"]
+      "invalid_field"
+      "^field is a list starting with a field name, such as [\"fill\"]"))
   field/0)
 
 # The schema entry for a settable field of this object, or a typed error.
 (fn settable_field [entry, name : Str, index] : Any
   (if (== name "id")
-    (reject "immutable_field" "an object's ID cannot be changed" ^index index
-      ^target entry/id ^field ["id"]))
+    (reject ^index index ^target entry/id ^field ["id"]
+      "immutable_field"
+      "an object's ID cannot be changed"))
   (if (== name "content")
-    (then
-      (if (!= entry/kind "text")
-        (reject "unknown_field" $"${entry/id} is a ${entry/kind}; only text has content"
-          ^index index ^target entry/id ^field ["content"]))
-      (return {^name "content" ^type "content" ^aspect "text" ^^required})))
+    (if (!= entry/kind "text")
+      (reject ^index index ^target entry/id ^field ["content"]
+        "unknown_field"
+        $"${entry/id} is a ${entry/kind}; only text has content"))
+    (return {^name "content" ^type "content" ^aspect "text" ^^required}))
   (let field (field_spec entry/kind name))
-  (if (|| ($absent? field)
-          (&& (== entry/where "clip_shape")
-              (! (|| (== field/aspect "geometry") (== field/aspect "transform")))))
-    (reject "unknown_field" $"${entry/kind} ${entry/id} has no field ${name}" ^index index
-      ^target entry/id ^field [name]))
+  (if (|| ($absent? field) (&& (== entry/where "clip_shape") (! (|| (== field/aspect "geometry") (== field/aspect "transform")))))
+    (reject ^index index ^target entry/id ^field [name]
+      "unknown_field"
+      $"${entry/kind} ${entry/id} has no field ${name}"))
   field)
 
 (fn apply_put [draft, primitive, index] : Nil
@@ -303,29 +318,30 @@
   (check_locks draft id field/aspect index [name])
   (let path [name])
   (if (== name "content")
-    (then
-      (let value primitive/value)
-      (if_not (str? value)
-        (reject "invalid_field" "text content must be a string" ^index index ^target id
-          ^field path))
-      (let before (($body entry/node) .first))
-      (commit draft (replace_node draft/scene id (fn [node] ($node/rebuild node ^body [value]))))
-      (note_effect draft
-        `(effect ^operation_index %index ^kind "put" ^target %id ^field %path
-           ^before %before ^after %value)))
-    (else
-      (let value (check_value field/type primitive/value ^target id ^field path ^index index))
-      (let previous (($props entry/node) .get name))
-      (let before (if ($void? previous) nil previous))
-      (commit draft
-        (replace_node draft/scene id
-          (fn [node]
-            (let props ($props node))
-            (props .put name value)
-            ($node/rebuild node ^props props))))
-      (note_effect draft
-        `(effect ^operation_index %index ^kind "put" ^target %id ^field %path
-           ^before %before ^after %value))))
+    (let value primitive/value)
+    (if_not (str? value)
+      (reject ^index index ^target id ^field path "invalid_field" "text content must be a string"))
+    (let before (($body entry/node) .first))
+    (commit draft (replace_node draft/scene id (fn [node] ($node/rebuild ^body [value] node))))
+    (note_effect
+      draft
+      `(effect ^operation_index %index ^kind "put" ^target %id ^field %path ^before %before ^after %value))
+  else
+    (let value (check_value ^target id ^field path ^index index field/type primitive/value))
+    (let previous (($props entry/node) .get name))
+    (let before previous)
+    (commit
+      draft
+      (replace_node
+        draft/scene
+        id
+        (fn [node]
+          (let props ($thaw ($props node)))
+          (props .put name value)
+          ($node/rebuild ^props props node))))
+    (note_effect
+      draft
+      `(effect ^operation_index %index ^kind "put" ^target %id ^field %path ^before %before ^after %value)))
   nil)
 
 (fn apply_clear [draft, primitive, index] : Nil
@@ -334,17 +350,18 @@
   (let name (field_name primitive/field index))
   (let field (settable_field entry name index))
   (if field/required
-    (reject "required_field" $"${name} is required on ${entry/kind} and cannot be removed"
-      ^index index ^target id ^field [name]))
+    (reject ^index index ^target id ^field [name]
+      "required_field"
+      $"${name} is required on ${entry/kind} and cannot be removed"))
   (let previous (($props entry/node) .get name))
-  (if ($void? previous)
-    (reject "not_set" $"${id} has no ${name} to remove" ^index index ^target id ^field [name]))
+  (if ($absent? previous)
+    (reject ^index index ^target id ^field [name] "not_set" $"${id} has no ${name} to remove"))
   (check_locks draft id field/aspect index [name])
   (let path [name])
   (commit draft
     (replace_node draft/scene id
       (fn [node]
-        (let props ($props node))
+        (let props ($thaw ($props node)))
         (props .delete name)
         ($node/rebuild node ^props props))))
   (note_effect draft
@@ -360,8 +377,8 @@
   (let spec (element_spec kind))
   (for field in spec/fields
     (let value (($props node) .get field/name))
-    (if (&& (== field/aspect "geometry") (! ($void? value))) (props .put field/name value)))
-  ($node/rebuild node ^props props ^body (if (== kind "path") ($body node) [])))
+    (if (&& (== field/aspect "geometry") (! ($absent? value))) (props .put field/name value)))
+  ($node/rebuild node ^props props ^body (if (== kind "path") ($body node) else [])))
 
 (fn apply_put_geometry [draft, primitive, index] : Nil
   (let entry (entry_of draft primitive/target index))
@@ -369,30 +386,40 @@
   (let kind entry/kind)
   (let shapes ($body primitive))
   (if_not (&& (== shapes/.size 1) (node? shapes/0))
-    (reject "invalid_geometry" "replace_geometry holds exactly one geometry node" ^index index
-      ^target id))
+    (reject ^index index ^target id
+      "invalid_geometry"
+      "replace_geometry holds exactly one geometry node"))
   (let shape shapes/0)
   (if (!= (kind_of shape) kind)
-    (reject "kind_mismatch"
-      $"${id} is a ${kind}; replace_geometry cannot turn it into a ${(kind_of shape)}. Remove it and add a new object with a new ID instead."
-      ^index index ^target id ^expected kind))
+    (reject ^index index ^target id ^expected kind
+      "kind_mismatch"
+      ($to_str
+        id
+        " is a "
+        kind
+        "; replace_geometry cannot turn it into a "
+        (kind_of shape)
+        ". Remove it and add a new object with a new ID instead.")))
   (if (|| (== kind "g") (!= entry/where "render") (== kind "text"))
     (if_not (clip_shape_kinds .contains? kind)
-      (reject "invalid_geometry" $"a ${kind} has no replaceable geometry; set its fields instead"
-        ^index index ^target id)))
+      (reject ^index index ^target id
+        "invalid_geometry"
+        $"a ${kind} has no replaceable geometry; set its fields instead")))
   (let spec (element_spec kind))
   (var geometry {})
   (for name in (sorted_keys ($props shape))
     (let field (field_spec kind name))
     (if (|| ($absent? field) (!= field/aspect "geometry"))
-      (reject "invalid_geometry" $"${name} is not a geometry field of ${kind}; the geometry node holds geometry only"
-        ^index index ^target id ^field [name]))
+      (reject ^index index ^target id ^field [name]
+        "invalid_geometry"
+        $"${name} is not a geometry field of ${kind}; the geometry node holds geometry only"))
     (geometry .put name
       (check_value field/type (($props shape) .get name) ^target id ^field [name] ^index index)))
   (for field in spec/fields
     (if (&& (== field/aspect "geometry") field/required (! ($has_key? geometry field/name)))
-      (reject "missing_field" $"the new geometry of ${id} needs ^${field/name}" ^index index
-        ^target id ^field [field/name])))
+      (reject ^index index ^target id ^field [field/name]
+        "missing_field"
+        $"the new geometry of ${id} needs ^${field/name}")))
   (check_locks draft id "geometry" index ["geometry"])
   (let before (geometry_of entry/node))
   (commit draft
@@ -403,8 +430,8 @@
           (let field (field_spec kind name))
           (if (|| ($absent? field) (!= field/aspect "geometry"))
             (props .put name (($props node) .get name))))
-        (for [name value] in geometry (props .put ($to_str name) value))
-        ($node/rebuild node ^props props ^body (if (== kind "path") ($body shape) ($body node))))))
+        (map_for [name value] in geometry (props .put ($to_str name) value))
+        ($node/rebuild node ^props props ^body (if (== kind "path") ($body shape) else ($body node))))))
   (let after (geometry_of (/node (draft/entries .get id))))
   (note_effect draft
     `(effect ^operation_index %index ^kind "put_geometry" ^target %id ^field ["geometry"]
@@ -416,21 +443,24 @@
   (let id entry/id)
   (let parent primitive/parent)
   (if_not (str? parent)
-    (reject "invalid_field" "^parent must be an object ID, \"scene\", or \"defs\"" ^index index
-      ^field ["parent"]))
+    (reject ^index index ^field ["parent"]
+      "invalid_field"
+      "^parent must be an object ID, \"scene\", or \"defs\""))
   (if (!= parent entry/parent)
-    (then
-      (if (|| (!= entry/where "render") (== parent "defs"))
-        (reject "invalid_parent" "only drawable objects move between groups" ^index index
-          ^target id ^field ["parent"]))
-      (if_yes (!= parent "scene")
-        (let target (entry_of draft parent index ^what "parent"))
-        (if (|| (!= target/kind "g") (!= target/where "render"))
-          (reject "not_a_container" $"${parent} is not a group" ^index index ^target parent
-            ^field ["parent"]))
-        (if (|| (== parent id) ((ancestors_of draft/entries parent) .contains? id))
-          (reject "hierarchy_cycle" $"${id} cannot move inside itself" ^index index ^target id
-            ^field ["parent"])))))
+    (if (|| (!= entry/where "render") (== parent "defs"))
+      (reject ^index index ^target id ^field ["parent"]
+        "invalid_parent"
+        "only drawable objects move between groups"))
+    (if (!= parent "scene")
+      (let target (entry_of ^what "parent" draft parent index))
+      (if (|| (!= target/kind "g") (!= target/where "render"))
+        (reject ^index index ^target parent ^field ["parent"]
+          "not_a_container"
+          $"${parent} is not a group"))
+      (if (|| (== parent id) ((ancestors_of draft/entries parent) .contains? id))
+        (reject ^index index ^target id ^field ["parent"]
+          "hierarchy_cycle"
+          $"${id} cannot move inside itself"))))
   (let world_before (world_matrix draft/entries id))
   (let old_parent entry/parent)
   (let old_position entry/position)
@@ -442,22 +472,23 @@
   (let siblings (parent_children staged parent index))
   (let position primitive/index)
   (if_not (&& (int? position) (>= position 0) (<= position siblings/.size))
-    (reject "invalid_placement" "the index is outside the parent" ^index index ^target id
-      ^field ["index"]))
+    (reject ^index index ^target id ^field ["index"]
+      "invalid_placement"
+      "the index is outside the parent"))
   (let moved (with_children detached parent (inserted siblings position node)))
   (let after_entries (index_scene moved))
   (let world_after (world_matrix after_entries id))
   (check_locks draft id
-    (if (same_matrix? world_before world_after) "order" "world_move") index ["parent"])
+    (if (same_matrix? world_before world_after) "order" else "world_move") index ["parent"])
   (if (&& (!= parent old_parent) (!= parent "scene"))
     (check_locks draft parent "children" index ["children"]))
   (commit draft moved)
   (let before [old_parent old_position])
   (let after [parent position])
   (if (!= before after)
-    (note_effect draft
-      `(effect ^operation_index %index ^kind "relocate" ^target %id ^field ["parent"]
-         ^before %before ^after %after)))
+    (note_effect
+      draft
+      `(effect ^operation_index %index ^kind "relocate" ^target %id ^field ["parent"] ^before %before ^after %after)))
   nil)
 
 (fn same_matrix? [left, right] : Bool
@@ -467,15 +498,16 @@
 
 (fn apply_put_canvas [draft, primitive, index] : Nil
   (let name primitive/field)
-  (let field (if (str? name) (canvas_field_spec name) nil))
+  (let field (if (str? name) (canvas_field_spec name) else nil))
   (if ($absent? field)
-    (reject "unknown_field" "set_canvas takes \"width\", \"height\", \"view_box\", or \"background\""
-      ^index index ^target "scene" ^field ["field"]))
+    (reject ^index index ^target "scene" ^field ["field"]
+      "unknown_field"
+      "set_canvas takes \"width\", \"height\", \"view_box\", or \"background\""))
   (let value (check_value field/type primitive/value ^target "scene" ^field [name] ^index index))
-  (check_locks draft "scene" (if (== name "background") "canvas_appearance" "canvas_geometry")
+  (check_locks draft "scene" (if (== name "background") "canvas_appearance" else "canvas_geometry")
     index [name])
   (let before (($props draft/scene) .get name))
-  (let props ($props draft/scene))
+  (let props ($thaw ($props draft/scene)))
   (props .put name value)
   (commit draft ($node/rebuild draft/scene ^props props))
   (let path [name])
@@ -485,18 +517,26 @@
   nil)
 
 (fn apply_primitive [draft, primitive, index] : Nil
-  (if_not (node? primitive) (reject "invalid_node" "expected an operation node" ^index index))
+  (if_not (node? primitive) (reject ^index index "invalid_node" "expected an operation node"))
   (match (kind_of primitive)
-    (when "insert" (apply_insert draft primitive index))
-    (when "delete" (apply_delete draft primitive index))
-    (when "put" (apply_put draft primitive index))
-    (when "clear" (apply_clear draft primitive index))
-    (when "put_geometry" (apply_put_geometry draft primitive index))
-    (when "relocate" (apply_relocate draft primitive index))
-    (when "put_canvas" (apply_put_canvas draft primitive index))
-    (else
-      (reject "unknown_operation" $"unknown normalized operation ${(kind_of primitive)}"
-        ^index index)))
+    when "insert"
+      (apply_insert draft primitive index)
+    when "delete"
+      (apply_delete draft primitive index)
+    when "put"
+      (apply_put draft primitive index)
+    when "clear"
+      (apply_clear draft primitive index)
+    when "put_geometry"
+      (apply_put_geometry draft primitive index)
+    when "relocate"
+      (apply_relocate draft primitive index)
+    when "put_canvas"
+      (apply_put_canvas draft primitive index)
+    else
+      (reject ^index index
+        "unknown_operation"
+        $"unknown normalized operation ${(kind_of primitive)}"))
   nil)
 
 # ── resolving model operations ─────────────────────────────────────────────
@@ -505,34 +545,31 @@
 # ID being moved, which is not counted among its future siblings.
 (fn resolve_placement [draft, parent, placement, index, ^moving moving = nil] : Int
   (if_not (node? placement)
-    (reject "invalid_placement"
-      "^placement is exactly one of (first), (last), (before \"id\"), (after \"id\")"
-      ^index index ^field ["placement"]))
+    (reject ^index index ^field ["placement"]
+      "invalid_placement"
+      "^placement is exactly one of (first), (last), (before \"id\"), (after \"id\")"))
   (var siblings [])
   (for child in (parent_children draft parent index)
     (if (!= child/id moving) (siblings .push child/id)))
   (let name (kind_of placement))
   (let arguments ($body placement))
-  (if (> ($size ($props placement)) 0)
-    (reject "invalid_placement" "a placement takes no properties" ^index index
-      ^field ["placement"]))
+  (if (> ($map_size ($props placement)) 0)
+    (reject ^index index ^field ["placement"] "invalid_placement" "a placement takes no properties"))
   (if (|| (== name "first") (== name "last"))
-    (then
-      (if (> arguments/.size 0)
-        (reject "invalid_placement" $"(${name}) takes no argument" ^index index
-          ^field ["placement"]))
-      (return (if (== name "first") 0 siblings/.size))))
+    (if (> arguments/.size 0)
+      (reject ^index index ^field ["placement"] "invalid_placement" $"(${name}) takes no argument"))
+    (return (if (== name "first") 0 else siblings/.size)))
   (if_not (|| (== name "before") (== name "after"))
-    (reject "invalid_placement"
-      "^placement is exactly one of (first), (last), (before \"id\"), (after \"id\")"
-      ^index index ^field ["placement"]))
+    (reject ^index index ^field ["placement"]
+      "invalid_placement"
+      "^placement is exactly one of (first), (last), (before \"id\"), (after \"id\")"))
   (if_not (&& (== arguments/.size 1) (str? arguments/0))
-    (reject "invalid_placement" $"(${name} \"sibling-id\") names one sibling" ^index index
-      ^field ["placement"]))
+    (reject ^index index ^field ["placement"]
+      "invalid_placement"
+      $"(${name} \"sibling-id\") names one sibling"))
   (var position 0)
   (for sibling in siblings
-    (if (== sibling arguments/0)
-      (return (if (== name "before") position (+ position 1))))
+    (if (== sibling arguments/0) (return (if (== name "before") position else (+ position 1))))
     (set position (+ position 1)))
   (reject "invalid_placement" $"${arguments/0} is not a child of ${parent}" ^index index
     ^target arguments/0 ^field ["placement"] ^expected $"a child of ${parent}"))
@@ -540,14 +577,14 @@
 (fn transform_target [draft, operation, index] : Any
   (let entry (entry_of draft operation/target index))
   (if (|| (== entry/where "def") (== entry/where "stop"))
-    (reject "invalid_target" $"${entry/id} is a ${entry/kind}, which has no transform"
-      ^index index ^target entry/id))
+    (reject ^index index ^target entry/id
+      "invalid_target"
+      $"${entry/id} is a ${entry/kind}, which has no transform"))
   entry)
 
 (fn number_pair [value, name : Str, index] : Any
   (if_not (&& (list? value) (== value/.size 2) (finite? value/0) (finite? value/1))
-    (reject "invalid_field" $"^${name} must be [x y]" ^index index ^field [name]
-      ^expected "[x y]"))
+    (reject ^index index ^field [name] ^expected "[x y]" "invalid_field" $"^${name} must be [x y]"))
   value)
 
 (fn put_node [target : Str, name : Str, value] : Any
@@ -556,167 +593,178 @@
 
 # Turn one model operation into primitives, resolved against the current draft.
 (fn resolve [draft, operation, index, context] : Any
-  (if_not (node? operation)
-    (reject "invalid_node" "expected an operation node" ^index index))
+  (if_not (node? operation) (reject ^index index "invalid_node" "expected an operation node"))
   (let name (kind_of operation))
   (let spec (operation_spec name))
   (if ($absent? spec)
-    (reject "unknown_operation" $"unknown operation ${name}" ^index index
-      ^expected "add, remove, set, unset, replace_geometry, move, scale_by, rotate_by, reparent, order, or set_canvas"))
+    (reject ^index index ^expected "add, remove, set, unset, replace_geometry, move, scale_by, rotate_by, reparent, order, or set_canvas"
+      "unknown_operation"
+      $"unknown operation ${name}"))
   (require_props operation spec/props index)
   (let body ($body operation))
   (if (&& (> body/.size 0) (! (|| (== name "add") (== name "replace_geometry"))))
-    (reject "unexpected_children" $"${name} takes properties only" ^index index))
+    (reject ^index index "unexpected_children" $"${name} takes properties only"))
   (match name
-    (when "add"
+    when "add"
       (if_not (&& (== body/.size 1) (node? body/0))
-        (reject "invalid_node" "add holds exactly one complete node" ^index index))
+        (reject ^index index "invalid_node" "add holds exactly one complete node"))
       (let parent operation/parent)
       (if_not (str? parent)
-        (reject "invalid_field" "^parent must be an object ID, \"scene\", or \"defs\""
-          ^index index ^field ["parent"]))
+        (reject ^index index ^field ["parent"]
+          "invalid_field"
+          "^parent must be an object ID, \"scene\", or \"defs\""))
       (let node body/0)
       (for id in (new_ids node index)
         (if_not ($str/starts_with? id context/prefix)
-          (reject "unallocated_id"
-            $"new object IDs must start with ${context/prefix}; ${id} does not"
-            ^index index ^target id ^field ["id"] ^expected $"an ID starting with ${context/prefix}"))
+          (reject ^index index ^target id ^field ["id"] ^expected $"an ID starting with ${context/prefix}"
+            "unallocated_id"
+            $"new object IDs must start with ${context/prefix}; ${id} does not"))
         (if (context/taken id)
-          (reject "duplicate_id"
-            $"the ID ${id} was used earlier in this project; choose another"
-            ^index index ^target id ^field ["id"])))
+          (reject ^index index ^target id ^field ["id"]
+            "duplicate_id"
+            $"the ID ${id} was used earlier in this project; choose another")))
       (let position (resolve_placement draft parent operation/placement index))
-      [`(insert ^parent %parent ^index %position %node)])
-    (when "remove"
+      [`(insert ^parent %parent ^index %position %node)]
+    when "remove"
       (let target operation/target)
       (entry_of draft target index)
-      [`(delete ^target %target)])
-    (when "set"
+      [`(delete ^target %target)]
+    when "set"
       (let entry (entry_of draft operation/target index))
       (let path operation/field)
       (let field_id (field_name path index))
       (if (> path/.size 2)
-        (reject "invalid_field" "^field has a name and at most one index" ^index index
-          ^target entry/id ^field path))
-      (if (== path/.size 1)
-        (return [(put_node entry/id field_id operation/value)]))
+        (reject ^index index ^target entry/id ^field path
+          "invalid_field"
+          "^field has a name and at most one index"))
+      (if (== path/.size 1) (return [(put_node entry/id field_id operation/value)]))
       # One component of a pair, such as ["translate" 0].
       (let field (settable_field entry field_id index))
       (if_not (|| (== field/type "vec2") (== field/type "scale2"))
-        (reject "invalid_field" $"${field_id} has no components; set the whole field"
-          ^index index ^target entry/id ^field path))
+        (reject ^index index ^target entry/id ^field path
+          "invalid_field"
+          $"${field_id} has no components; set the whole field"))
       (let component path/1)
       (if_not (&& (int? component) (>= component 0) (<= component 1))
-        (reject "invalid_field" "a component index is 0 or 1" ^index index ^target entry/id
-          ^field path))
+        (reject ^index index ^target entry/id ^field path
+          "invalid_field"
+          "a component index is 0 or 1"))
       (let current
-        (?? (($props entry/node) .get field_id) (if (== field_id "scale") [1 1] [0 0])))
+        (?? (($props entry/node) .get field_id) (if (== field_id "scale") [1 1] else [0 0])))
       (var next [current/0 current/1])
       (next .set component operation/value)
-      [(put_node entry/id field_id next)])
-    (when "unset"
+      [(put_node entry/id field_id next)]
+    when "unset"
       (let entry (entry_of draft operation/target index))
       (let path operation/field)
       (let field_id (field_name path index))
       (let target entry/id)
       (let one [field_id])
-      [`(clear ^target %target ^field %one)])
-    (when "replace_geometry"
+      [`(clear ^target %target ^field %one)]
+    when "replace_geometry"
       (if_not (&& (== body/.size 1) (node? body/0))
-        (reject "invalid_geometry" "replace_geometry holds exactly one geometry node"
-          ^index index))
+        (reject ^index index "invalid_geometry" "replace_geometry holds exactly one geometry node"))
       (let entry (entry_of draft operation/target index))
       (let target entry/id)
       (let shape body/0)
-      [`(put_geometry ^target %target %shape)])
-    (when "move"
+      [`(put_geometry ^target %target %shape)]
+    when "move"
       (let entry (transform_target draft operation index))
       (let delta (number_pair operation/delta "delta" index))
       (let space (?? (($props operation) .get "space") "parent"))
       (var local delta)
       (if (== space "canvas")
-        (then
-          (let parent_world (world_matrix draft/entries entry/parent))
-          (let inverse (invert [parent_world/0 parent_world/1 parent_world/2 parent_world/3 0 0]))
-          (if ($absent? inverse)
-            (reject "singular_transform" "an ancestor transform cannot be inverted"
-              ^index index ^target entry/id))
-          (set local [(+ (* inverse/0 delta/0) (* inverse/2 delta/1))
-                      (+ (* inverse/1 delta/0) (* inverse/3 delta/1))]))
-        (elif (!= space "parent")
-          (reject "invalid_field" "^space is \"parent\" or \"canvas\"" ^index index
-            ^field ["space"] ^expected "\"parent\" or \"canvas\"")))
+        (let parent_world (world_matrix draft/entries entry/parent))
+        (let inverse (invert [parent_world/0 parent_world/1 parent_world/2 parent_world/3 0 0]))
+        (if ($absent? inverse)
+          (reject ^index index ^target entry/id
+            "singular_transform"
+            "an ancestor transform cannot be inverted"))
+        (set local
+          [
+            (+ (* inverse/0 delta/0) (* inverse/2 delta/1))
+            (+ (* inverse/1 delta/0) (* inverse/3 delta/1))])
+      elif (!= space "parent")
+        (reject ^index index ^field ["space"] ^expected "\"parent\" or \"canvas\""
+          "invalid_field"
+          "^space is \"parent\" or \"canvas\""))
       (let current (?? (($props entry/node) .get "translate") [0 0]))
-      [(put_node entry/id "translate"
-         [(tidy (+ current/0 local/0)) (tidy (+ current/1 local/1))])])
-    (when "scale_by"
+      [(put_node entry/id "translate" [(tidy (+ current/0 local/0)) (tidy (+ current/1 local/1))])]
+    when "scale_by"
       (let entry (transform_target draft operation index))
       (var factor operation/factor)
       (if (number? factor) (set factor [factor factor]))
       (number_pair factor "factor" index)
       (if (|| (<= factor/0 0) (<= factor/1 0))
-        (reject "invalid_field" "^factor components must be greater than 0" ^index index
-          ^field ["factor"] ^expected "[fx fy], both greater than 0"))
+        (reject ^index index ^field ["factor"] ^expected "[fx fy], both greater than 0"
+          "invalid_field"
+          "^factor components must be greater than 0"))
       (let current (?? (($props entry/node) .get "scale") [1 1]))
-      [(put_node entry/id "scale"
-         [(tidy (* current/0 factor/0)) (tidy (* current/1 factor/1))])])
-    (when "rotate_by"
+      [(put_node entry/id "scale" [(tidy (* current/0 factor/0)) (tidy (* current/1 factor/1))])]
+    when "rotate_by"
       (let entry (transform_target draft operation index))
       (if_not (finite? operation/degrees)
-        (reject "invalid_field" "^degrees must be a finite number" ^index index
-          ^field ["degrees"]))
+        (reject ^index index ^field ["degrees"] "invalid_field" "^degrees must be a finite number"))
       (let current (?? (($props entry/node) .get "rotate") 0))
-      [(put_node entry/id "rotate" (tidy (+ current operation/degrees)))])
-    (when "reparent"
+      [(put_node entry/id "rotate" (tidy (+ current operation/degrees)))]
+    when "reparent"
       (let entry (entry_of draft operation/target index))
       (let target entry/id)
       (let parent operation/parent)
       (let mode operation/mode)
       (if_not (|| (== mode "preserve_world") (== mode "preserve_local"))
-        (reject "invalid_field" "^mode is \"preserve_world\" or \"preserve_local\""
-          ^index index ^field ["mode"] ^expected "\"preserve_world\" or \"preserve_local\""))
+        (reject ^index index ^field ["mode"] ^expected "\"preserve_world\" or \"preserve_local\""
+          "invalid_field"
+          "^mode is \"preserve_world\" or \"preserve_local\""))
       (if_not (str? parent)
-        (reject "invalid_field" "^parent must be a group ID or \"scene\"" ^index index
-          ^field ["parent"]))
+        (reject ^index index ^field ["parent"]
+          "invalid_field"
+          "^parent must be a group ID or \"scene\""))
       (if (!= parent "scene")
-        (then
-          (entry_of draft parent index ^what "parent")
-          (if (|| (== parent target) ((ancestors_of draft/entries parent) .contains? target))
-            (reject "hierarchy_cycle" $"${target} cannot move inside itself" ^index index
-              ^target target ^field ["parent"]))))
-      (let position
-        (resolve_placement draft parent operation/placement index ^moving target))
+        (entry_of ^what "parent" draft parent index)
+        (if (|| (== parent target) ((ancestors_of draft/entries parent) .contains? target))
+          (reject ^index index ^target target ^field ["parent"]
+            "hierarchy_cycle"
+            $"${target} cannot move inside itself")))
+      (let position (resolve_placement ^moving target draft parent operation/placement index))
       (var primitives [`(relocate ^target %target ^parent %parent ^index %position)])
-      (if_yes (== mode "preserve_world")
+      (if (== mode "preserve_world")
         (let world (world_matrix draft/entries target))
         (let inverse (invert (world_matrix draft/entries parent)))
         (if ($absent? inverse)
-          (reject "singular_transform" "the new parent's transform cannot be inverted"
-            ^index index ^target target))
+          (reject ^index index ^target target
+            "singular_transform"
+            "the new parent's transform cannot be inverted"))
         (let props ($props entry/node))
         (let fields (decompose (multiply inverse world) (?? (props .get "pivot") [0 0])))
         (if ($absent? fields)
-          (reject "unrepresentable_transform"
-            $"keeping ${target} in place under ${parent} needs a shear or mirror, which this schema cannot store"
-            ^index index ^target target ^expected "a transform without shear"))
-        (for [key value] in fields
+          (reject ^index index ^target target ^expected "a transform without shear"
+            "unrepresentable_transform"
+            ($to_str
+              "keeping "
+              target
+              " in place under "
+              parent
+              " needs a shear or mirror, which this schema cannot store")))
+        (map_for [key value] in fields
           (let field_id ($to_str key))
-          (let current (?? (props .get field_id)
-                           (if (== field_id "rotate") 0 (if (== field_id "scale") [1 1] [0 0]))))
+          (let current
+            (??
+              (props .get field_id)
+              (if (== field_id "rotate") 0 else (if (== field_id "scale") [1 1] else [0 0]))))
           (if (!= current value) (primitives .push (put_node target field_id value)))))
-      primitives)
-    (when "order"
+      primitives
+    when "order"
       (let entry (entry_of draft operation/target index))
       (let target entry/id)
       (let parent entry/parent)
-      (let position
-        (resolve_placement draft parent operation/placement index ^moving target))
-      [`(relocate ^target %target ^parent %parent ^index %position)])
-    (else
+      (let position (resolve_placement ^moving target draft parent operation/placement index))
+      [`(relocate ^target %target ^parent %parent ^index %position)]
+    else
       (var name_value operation/field)
       (if (&& (list? name_value) (== name_value/.size 1)) (set name_value name_value/0))
       (let value operation/value)
-      [`(put_canvas ^field %name_value ^value %value)])))
+      [`(put_canvas ^field %name_value ^value %value)]))
 
 # ── running a batch ────────────────────────────────────────────────────────
 
@@ -729,17 +777,17 @@
   catch DomainError
     (var blamed $err/operation_index)
     (let target $err/target)
-    (if_yes (&& ($absent? blamed) (== $err/code "dangling_reference"))
+    (if (&& ($absent? blamed) (== $err/code "dangling_reference"))
       # The reference outlived its definition: blame the removal.
       (let holder (draft/entries .get target))
       (let name ($err/field .first))
       (if_not ($absent? holder)
         (set blamed (draft/removed_at .get (($props holder/node) .get name)))))
-    (if_yes ($absent? blamed)
+    (if ($absent? blamed)
       (for effect in draft/effects
         (if (== effect/target target) (set blamed effect/operation_index))))
-    (fail (DomainError ^code $err/code ^message $err/message
-            ^operation_index (if ($void? blamed) nil blamed)
+    (fail (DomainError ^code $err/code ^_msg $err/.message
+            ^operation_index blamed
             ^target target ^field $err/field ^expected $err/expected))))
 
 # Every difference between base and result must be explained by a recorded
@@ -749,17 +797,16 @@
   (var touched [])
   (for effect in effects
     (touched .push effect/target)
-    (if (== effect/kind "delete")
-      (for id in effect/removed (touched .push id)))
+    (if (== effect/kind "delete") (for id in effect/removed (touched .push id)))
     (if (== effect/kind "insert") (touched .push effect/parent)))
   (for change in ($body diff)
     (let name (kind_of change))
     (let id
-      (if (== name "canvas_changed") "scene"
-        (if (== name "reordered") nil change/id)))
-    (if_yes (&& (! ($absent? id)) (! (touched .contains? id)) (!= name "added"))
-      (reject "internal_inconsistency"
-        $"the scene changed at ${id} without a recorded effect" ^target id)))
+      (if (== name "canvas_changed") "scene" else (if (== name "reordered") nil else change/id)))
+    (if (&& (! ($absent? id)) (! (touched .contains? id)) (!= name "added"))
+      (reject ^target id
+        "internal_inconsistency"
+        $"the scene changed at ${id} without a recorded effect")))
   diff)
 
 (fn result_of [base, draft, normalized, ^patch patch = nil] : Any
@@ -784,13 +831,13 @@
                  ^taken taken = nil, ^policy policy = nil] : Any
   (let envelope (read_envelope patch))
   (if (&& (! ($absent? expected_base)) (!= envelope/base expected_base))
-    (reject "stale_base"
-      $"the patch is based on ${envelope/base}, but the working revision is ${expected_base}"
-      ^field ["base"] ^expected expected_base))
+    (reject ^field ["base"] ^expected expected_base
+      "stale_base"
+      $"the patch is based on ${envelope/base}, but the working revision is ${expected_base}"))
   (if (&& (! ($absent? expected_goal)) (!= envelope/goal expected_goal))
-    (reject "stale_goal"
-      $"the patch names goal ${envelope/goal}, but the active goal is ${expected_goal}"
-      ^field ["goal"] ^expected expected_goal))
+    (reject ^field ["goal"] ^expected expected_goal
+      "stale_goal"
+      $"the patch names goal ${envelope/goal}, but the active goal is ${expected_goal}"))
   (let context {^prefix prefix ^taken (?? taken (fn [id] false))})
   (var draft (new_draft base (read_locks policy)))
   (var primitives [])

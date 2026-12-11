@@ -5,13 +5,13 @@
 # stage; nothing is silently dropped or substituted to make it pass.
 (mod imagination_render)
 
-(import [RenderError limits kind_of] ^from "./types")
-(import [fonts] ^from "./scene_schema")
-(import [canonical digest_of scene_digest defs_node] ^from "./scene")
-(import [scene_svg svg_serializer_version] ^from "./svg")
-(import [resolve_tool] ^from "./adapters/process")
-(import [svg_to_pdf svg_to_png rsvg_version] ^from "./adapters/rsvg")
-(import [pdf_info pdf_fonts pdf_to_png pdf_crop poppler_version antialias] ^from "./adapters/poppler")
+(import RenderError limits kind_of ^from "./types")
+(import fonts ^from "./scene_schema")
+(import canonical digest_of scene_digest defs_node ^from "./scene")
+(import scene_svg svg_serializer_version ^from "./svg")
+(import resolve_tool ^from "./adapters/process")
+(import svg_to_pdf svg_to_png rsvg_version ^from "./adapters/rsvg")
+(import pdf_info pdf_fonts pdf_to_png pdf_crop poppler_version antialias ^from "./adapters/poppler")
 
 (const profile_id "rsvg-pdf-poppler/v1")
 (const default_edge 1024)
@@ -23,23 +23,23 @@
 (let fonts_directory ($path/join package_root "fonts"))
 
 (fn stage_failure [stage : Str, code : Str, message : Str, ^detail detail = nil]
-  (fail (RenderError ^code code ^stage stage ^message $"${stage}: ${message}" ^detail detail)))
+  (fail (RenderError ^code code ^stage stage ^_msg $"${stage}: ${message}" ^detail detail)))
 
 # ── profile ────────────────────────────────────────────────────────────────
 
 (fn font_records [] : Any
   (var records [])
-  (for [id font] in fonts
+  (map_for [id font] in fonts
     (for file in font/files
       (let path ($path/join fonts_directory file))
       (if_not ($fs/exists? path)
-        (stage_failure "fonts" "missing_dependency" $"bundled font ${file} is missing" ^detail path))
+        (stage_failure ^detail path "fonts" "missing_dependency" $"bundled font ${file} is missing"))
       (records .push {^id ($to_str id) ^file file ^digest (digest_of ($fs/read_bytes path))})))
   records)
 
 (fn bundled_pdf_names [] : Any
   (var names [])
-  (for [id font] in fonts
+  (map_for [id font] in fonts
     (for name in font/pdf_names (names .push name)))
   names)
 
@@ -61,18 +61,20 @@
 
 (fn required_tool [name : Str, variable : Str] : Str
   (let override ($os/env? variable))
-  (let path (resolve_tool name (if (|| ($absent? override) (== override "")) nil override)))
+  (let path (resolve_tool name (if (|| ($absent? override) (== override "")) nil else override)))
   (if ($absent? path)
-    (fail (RenderError ^code "missing_dependency" ^stage "tools"
-      ^message $"tools: ${name} was not found. Install it (macOS: brew install librsvg poppler; Debian/Ubuntu: apt-get install librsvg2-bin poppler-utils) or set ${variable}."
-      ^detail name)))
+    (fail
+      (RenderError ^code "missing_dependency" ^stage "tools" ^_msg $"tools: ${name} was not found. Install it (macOS: brew install librsvg poppler; Debian/Ubuntu: apt-get install librsvg2-bin poppler-utils) or set ${variable}." ^detail name)))
   path)
 
 # Resolve fixed tool paths, versions, and font hashes. `work_dir` holds the
 # fontconfig file and cache; it must be an absolute path.
 (fn open_profile [work_dir : Str, ^edge edge : Int = default_edge] : Any
   (if (|| (< edge 16) (> edge limits/raster_edge))
-    (stage_failure "tools" "invalid_profile" $"the observation edge must be 16 to ${limits/raster_edge} pixels"))
+    (stage_failure
+      "tools"
+      "invalid_profile"
+      $"the observation edge must be 16 to ${limits/raster_edge} pixels"))
   ($fs/make_dir work_dir)
   (let rsvg (required_tool "rsvg-convert" "IMAGINATION_RSVG_CONVERT"))
   (let pdftocairo (required_tool "pdftocairo" "IMAGINATION_PDFTOCAIRO"))
@@ -96,14 +98,13 @@
 # profiles can still be checked against every stable field they recorded.
 (fn profile_fingerprint [manifest, ^legacy legacy : Bool = false] : Str
   (let props {})
-  (for [name value] in ($props manifest)
+  (map_for [name value] in ($props manifest)
     (if (!= ($to_str name) "fingerprint") (props .put ($to_str name) value)))
   (let children [])
   (for child in ($body manifest)
     (let fields {})
-    (for [name value] in ($props child)
-      (if (&& (!= ($to_str name) "path")
-              (! (&& legacy (== (kind_of child) "tool") (== ($to_str name) "digest"))))
+    (map_for [name value] in ($props child)
+      (if (&& (!= ($to_str name) "path") (! (&& legacy (== (kind_of child) "tool") (== ($to_str name) "digest"))))
         (fields .put ($to_str name) value)))
     (children .push ($node/rebuild `(record) ^head ($head child) ^props fields ^body ($body child))))
   (digest_of (canonical ($node/rebuild `(record) ^head ($head manifest) ^props props ^body children))))
@@ -128,7 +129,7 @@
      ^svg_serializer %svg_serializer_version
      ^flags ["-f pdf" "-png -singlefile -f 1 -l 1 -scale-to-x W -scale-to-y H"]
      %children...))
-  (let props ($thaw ($freeze ($props manifest))))
+  (let props ($thaw ($props manifest)))
   (props .put "fingerprint" (profile_fingerprint manifest))
   ($node/rebuild manifest ^props props))
 
@@ -175,9 +176,7 @@
 
 (fn has_text? [node] : Bool
   (if (== (kind_of node) "text") (return true))
-  (if (== (kind_of node) "g")
-    (for child in ($body node)
-      (if (has_text? child) (return true))))
+  (if (== (kind_of node) "g") (for child in ($body node) (if (has_text? child) (return true))))
   false)
 
 (fn scene_has_text? [scene] : Bool
@@ -189,12 +188,19 @@
   (let props ($props scene))
   (let scale (/ (* size/0 1.0) props/width))
   (for definition in ($body (defs_node scene))
-    (if_yes (== (kind_of definition) "blur")
+    (if (== (kind_of definition) "blur")
       (let pixels (* definition/width definition/height scale scale))
       (if (> pixels effect_surface_pixels)
-        (stage_failure "limits" "effect_surface_limit"
-          $"blur ${definition/id} covers ${($to_int pixels)} output pixels; the limit is ${effect_surface_pixels}"
-          ^detail definition/id))))
+        (stage_failure ^detail definition/id
+          "limits"
+          "effect_surface_limit"
+          ($to_str
+            "blur "
+            definition/id
+            " covers "
+            ($to_int pixels)
+            " output pixels; the limit is "
+            effect_surface_pixels)))))
   nil)
 
 # ── the pipeline ───────────────────────────────────────────────────────────
@@ -202,7 +208,7 @@
 (fn artifact_node [kind : Str, path : Str, extra] : Any
   (let bytes ($fs/read_bytes path))
   (var props {^kind kind ^digest (digest_of bytes) ^bytes ($binary/size bytes)})
-  (for [name value] in extra (props .put ($to_str name) value))
+  (map_for [name value] in extra (props .put ($to_str name) value))
   ($node/rebuild `(artifact) ^props props))
 
 # Render a validated scene into `out_dir`, which must exist and be empty of
@@ -216,7 +222,9 @@
   (fn remaining [] : Int
     (let left (- profile/pipeline_ms (- ($os/monotonic_ms) started)))
     (if (<= left 0)
-      (stage_failure "pipeline" "stage_timeout"
+      (stage_failure
+        "pipeline"
+        "stage_timeout"
         $"the render pipeline exceeded ${profile/pipeline_ms} ms"))
     ($math/min profile/stage_ms left))
   (var stage_started ($os/monotonic_ms))
@@ -243,21 +251,35 @@
 
   (let info (pdf_info profile/pdfinfo pdf_path ^timeout_ms (remaining)))
   (if (!= info/pages 1)
-    (stage_failure "pdf_info" "invalid_pdf" $"expected one PDF page, found ${info/pages}" ^detail info))
+    (stage_failure ^detail info
+      "pdf_info"
+      "invalid_pdf"
+      $"expected one PDF page, found ${info/pages}"))
   # CSS pixels become PDF points at 0.75; allow half a point for rounding.
-  (if (|| (> ($math/abs (- info/width (* props/width 0.75))) 0.5)
-          (> ($math/abs (- info/height (* props/height 0.75))) 0.5))
-    (stage_failure "pdf_info" "invalid_pdf"
-      $"the PDF page is ${info/width} x ${info/height} pt, which does not match a ${props/width} x ${props/height} px canvas"
-      ^detail info))
+  (if (|| (> ($math/abs (- info/width (* props/width 0.75))) 0.5) (> ($math/abs (- info/height (* props/height 0.75))) 0.5))
+    (stage_failure ^detail info
+      "pdf_info"
+      "invalid_pdf"
+      ($to_str
+        "the PDF page is "
+        info/width
+        " x "
+        info/height
+        " pt, which does not match a "
+        props/width
+        " x "
+        props/height
+        " px canvas")))
   (finished "pdf_info")
 
   (let embedded (pdf_fonts profile/pdffonts pdf_path ^timeout_ms (remaining)))
   (var font_names [])
   (for font in embedded
     (if_not (&& font/embedded (profile/bundled_names .contains? font/name))
-      (stage_failure "pdf_fonts" "unbundled_font"
-        $"the PDF uses font ${font/name}, which is not an embedded bundled font" ^detail font/name))
+      (stage_failure ^detail font/name
+        "pdf_fonts"
+        "unbundled_font"
+        $"the PDF uses font ${font/name}, which is not an embedded bundled font"))
     (if_not (font_names .contains? font/name) (font_names .push font/name)))
   (finished "pdf_fonts")
 
@@ -268,8 +290,10 @@
     (stage_failure "pdf_to_png" "invalid_png" "pdftocairo produced no PNG"))
   (let decoded (png_size ($fs/read_bytes png_path)))
   (if (!= decoded size)
-    (stage_failure "pdf_to_png" "invalid_png"
-      $"the PNG is ${decoded/0} x ${decoded/1}, expected ${size/0} x ${size/1}" ^detail decoded))
+    (stage_failure ^detail decoded
+      "pdf_to_png"
+      "invalid_png"
+      $"the PNG is ${decoded/0} x ${decoded/1}, expected ${size/0} x ${size/1}"))
   (finished "pdf_to_png")
 
   (let thumb_size (output_size props/width props/height thumbnail_edge))
@@ -287,12 +311,19 @@
   # Transparent artwork: the model's viewing PNG above is on Poppler's white
   # page, the declared matte. The RGBA image is a separate artifact.
   (var matte nil)
-  (if_yes (== props/background "none")
+  (if (== props/background "none")
     (set matte "#ffffff")
-    (pdf_to_png profile/pdftocairo pdf_path ($path/join out_dir "transparent") size/0 size/1
-      ^^transparent ^timeout_ms (remaining))
-    (artifacts .push (artifact_node "transparent.png" ($path/join out_dir "transparent.png")
-      {^width size/0 ^height size/1}))
+    (pdf_to_png ^^transparent ^timeout_ms (remaining)
+      profile/pdftocairo
+      pdf_path
+      ($path/join out_dir "transparent")
+      size/0
+      size/1)
+    (artifacts .push
+      (artifact_node
+        "transparent.png"
+        ($path/join out_dir "transparent.png")
+        {^width size/0 ^height size/1}))
     (finished "transparent"))
 
   (var children [])

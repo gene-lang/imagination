@@ -6,28 +6,28 @@
 # told only about committed changes.
 (mod imagination_server)
 
-(import $net/http [listen serve stop html json bytes text ws_accept ws_send ws_close])
-(import $db/sqlite [Db])
-(import $html [render])
-(import $web [script stylesheet])
-(import [StoreError DomainError RenderError ModelError kind_of node? children_named
-         child_named text_of field_label sorted_keys] ^from "./types")
-(import [valid_id?] ^from "./scene_schema")
-(import [canonical read_canonical read_domain digest_of] ^from "./scene")
-(import [index_scene world_bounds raster? open_profile raster_profile?] ^from "./media")
-(import [validate_goal requirements_of] ^from "./evaluation")
-(import [edges_svg] ^from "./svg")
-(import [describe_diff] ^from "./diff")
-(import [plan_goal] ^from "./agent")
-(import [create_evolution open_evolution close_evolution view line_row lines revisions
+(import $net/http/[listen serve stop html json bytes text ws_accept ws_send ws_close])
+(import $db/sqlite/[Db])
+(import $html/[render])
+(import $web/[script stylesheet])
+(import StoreError DomainError RenderError ModelError kind_of node? children_named
+         child_named text_of field_label sorted_keys ^from "./types")
+(import valid_id? ^from "./scene_schema")
+(import canonical read_canonical read_domain digest_of ^from "./scene")
+(import index_scene world_bounds raster? open_profile raster_profile? ^from "./media")
+(import validate_goal requirements_of ^from "./evaluation")
+(import edges_svg ^from "./svg")
+(import describe_diff ^from "./diff")
+(import plan_goal ^from "./agent")
+(import create_evolution open_evolution close_evolution view line_row lines revisions
          revision_row parents_of value fork select selected metadata_version compare
-         replay_exact goal_of effective_evaluation next_goal_id import_reference] ^from "./evolution")
-(import [start_run execute_run cancel_run steer_run resume_run run_row runs active_run
-         model_view] ^from "./jobs")
-(import [first_line] ^from "./log")
-(import [events_after last_event_seq get_node get_object get_asset artifact_path artifact_kinds hex_of verify_bundle]
+         replay_exact goal_of effective_evaluation next_goal_id import_reference ^from "./evolution")
+(import start_run execute_run cancel_run steer_run resume_run run_row runs active_run
+         model_view ^from "./jobs")
+(import first_line ^from "./log")
+(import events_after last_event_seq get_node get_object get_asset artifact_path artifact_kinds hex_of verify_bundle
   ^from "./store")
-(import [styles] ^from "./style")
+(import styles ^from "./style")
 
 (const api_prefix "/api/v1")
 (const page_size 200)
@@ -35,11 +35,10 @@
 (let package_root ($path/parent ($path/parent this_mod/.path)))
 (var client_asset ($web/load ($path/join package_root "client/main.gene")))
 
-(type ApiError ^props {^message Str ^code Str ^status Int ^detail Any})
-(impl Error for ApiError)
+(type ApiError : Error ^props {^code Str ^status Int ^detail Any})
 
 (fn api_failure [status : Int, code : Str, message : Str, ^detail detail = nil]
-  (fail (ApiError ^status status ^code code ^message message ^detail detail)))
+  (fail (ApiError ^status status ^code code ^_msg message ^detail detail)))
 
 # ── workbench state ────────────────────────────────────────────────────────
 
@@ -55,18 +54,19 @@
   ($path/join bench/home name))
 
 (fn profile_for [bench, medium]
-  (if_yes (["painterly" "raster-painting/v2"] .contains? medium)
+  (if (["painterly" "raster-painting/v2"] .contains? medium)
     (if (== bench/profile/id "raster-cairo-linear/v2") (return bench/profile))
     (if ($absent? bench/painterly_profile)
-      (bench .put "painterly_profile" (open_profile ($path/join bench/home ".work") ^media medium)))
+      (bench .put "painterly_profile" (open_profile ^media medium ($path/join bench/home ".work"))))
     (return bench/painterly_profile))
   (let raster (["raster" "raster-painting/v1"] .contains? medium))
   (if_not (["raster" "raster-painting/v1" "svg" "svg-scene/v1"] .contains? medium)
     (api_failure 400 "unknown_medium" "Choose svg or raster."))
-  (if (&& (!= bench/profile/id "raster-cairo-linear/v2") (== raster (raster_profile? bench/profile))) (return bench/profile))
-  (let key (if raster "raster_profile" "svg_profile"))
+  (if (&& (!= bench/profile/id "raster-cairo-linear/v2") (== raster (raster_profile? bench/profile)))
+    (return bench/profile))
+  (let key (if raster "raster_profile" else "svg_profile"))
   (if ($absent? (bench .get key))
-    (bench .put key (open_profile ($path/join bench/home ".work") ^media medium)))
+    (bench .put key (open_profile ^media medium ($path/join bench/home ".work"))))
   (bench .get key))
 
 (fn project_names [bench] : Any
@@ -92,14 +92,16 @@
 
 (fn require_agent [bench] : Any
   (if ($absent? bench/agent)
-    (api_failure 503 "missing_dependency"
+    (api_failure
+      503
+      "missing_dependency"
       "No model is configured. Restart with OPENROUTER_API_KEY or ANTHROPIC_API_KEY set."))
   bench/agent)
 
 # ── JSON views of the records ──────────────────────────────────────────────
 
 (fn hex [digest] : Any
-  (if ($absent? digest) nil (hex_of digest)))
+  (if ($absent? digest) nil else (hex_of digest)))
 
 (fn artifact_url [project : Str, bundle : Str, kind : Str] : Str
   $"${api_prefix}/projects/${project}/artifacts/${(hex_of bundle)}/${kind}")
@@ -109,12 +111,12 @@
   (for item in (requirements_of goal)
     (requirements .push
       {^id item/id ^strength item/strength ^check item/check
-       ^text (if ($void? item/text) nil item/text) ^description (text_of item)}))
+       ^text item/text ^description (text_of item)}))
   (var preferences [])
   (for item in (children_named goal "preference") (preferences .push (text_of item)))
   {^id goal/id ^request goal/request
-   ^predecessor (if ($void? goal/predecessor) nil goal/predecessor)
-   ^instruction (if ($void? goal/instruction) nil goal/instruction)
+   ^predecessor goal/predecessor
+   ^instruction goal/instruction
    ^requirements requirements ^preferences preferences})
 
 (fn evaluation_json [evaluation] : Any
@@ -124,7 +126,7 @@
                    ^evidence check/evidence ^kind check/kind}))
   (var issues [])
   (for issue in (children_named evaluation "issue")
-    (issues .push {^severity issue/severity ^target (if ($void? issue/target) nil issue/target)
+    (issues .push {^severity issue/severity ^target issue/target
                    ^text (text_of issue)}))
   {^revision evaluation/revision ^image evaluation/image ^goal evaluation/goal
    ^render_profile evaluation/render_profile ^reviewer evaluation/reviewer
@@ -132,10 +134,15 @@
 
 (fn record_json [node] : Any
   (var result {})
-  (for [name item] in ($props node)
+  (map_for [name item] in ($props node)
     (result .put ($to_str name)
-      (if (node? item) (record_json item)
-        (if (== ($head item) List) ($map item (fn [x] (if (node? x) (record_json x) x))) item))))
+      (if (node? item)
+        (record_json item)
+      else
+        (if (== ($head item) List)
+          ($map item (fn [x] (if (node? x) (record_json x) else x)))
+        else
+          item))))
   result)
 
 (fn run_json [project : Str, row] : Any
@@ -155,7 +162,7 @@
     (evolution/project/db .Db:query_one
       "SELECT body FROM events WHERE kind = 'candidate_rendered' AND run = ? AND revision = ? ORDER BY seq DESC LIMIT 1"
       row/id row/pending))
-  (if ($absent? event) nil (hex_of (/render (read_canonical event/body)))))
+  (if ($absent? event) nil else (hex_of ((Path "render") (read_canonical event/body)))))
 
 (fn project_json [bench, name : Str] : Any
   (let evolution (project_of bench name))
@@ -163,8 +170,13 @@
   (for row in (lines evolution)
     (if (== row/kind "working")
       (line_list .push
-        {^id row/id ^head row/head ^goal row/goal ^origin row/origin ^version row/version
-         ^active_run (?? (/id (active_run evolution row/id)) nil)})))
+        {
+          ^id row/id
+          ^head row/head
+          ^goal row/goal
+          ^origin row/origin
+          ^version row/version
+          ^active_run (?? ((Path "id") (active_run evolution row/id)) nil)})))
   (var goals {})
   (for row in (lines evolution)
     (if (&& (== row/kind "working") (! ($has_key? goals row/goal)))
@@ -186,7 +198,7 @@
    # A client opens its event socket from here, so events already reflected
    # in this snapshot are not replayed as new.
    ^last_event (last_event_seq evolution/project)
-   ^model (if ($absent? bench/agent) nil (/config bench/agent))})
+   ^model (if ($absent? bench/agent) nil else ((Path "config") bench/agent))})
 
 (fn revision_json [bench, name : Str, id : Str] : Any
   (let evolution (project_of bench name))
@@ -195,8 +207,7 @@
   (let evaluation (effective_evaluation evolution row row/goal))
   (let original (get_node evolution/project row/evaluation))
   (var changes [])
-  (if_not ($absent? row/diff)
-    (set changes (describe_diff (get_node evolution/project row/diff))))
+  (if_not ($absent? row/diff) (set changes (describe_diff (get_node evolution/project row/diff))))
   (var effects [])
   (if_not ($absent? row/effects)
     (for effect in ($body (get_node evolution/project row/effects))
@@ -208,15 +219,19 @@
   (artifacts .put "manifest.gene" (artifact_url name row/render "manifest.gene"))
   (let references [])
   (let scene (value evolution id))
-  (if_yes (== scene/schema "raster-painting/v2")
+  (if (== scene/schema "raster-painting/v2")
     (for resource in ($body (($body scene) .first))
-      (if_yes (== (kind_of resource) "reference")
-        (references .push {^id resource/id ^label resource/label ^asset resource/asset
-          ^url $"/api/v1/projects/${name}/references/${id}/${resource/id}"}))))
+      (if (== (kind_of resource) "reference")
+        (references .push
+          {
+            ^id resource/id
+            ^label resource/label
+            ^asset resource/asset
+            ^url $"/api/v1/projects/${name}/references/${id}/${resource/id}"}))))
   {^id id ^media evolution/project/record/media ^number row/number ^kind row/kind ^quality row/quality ^goal row/goal
    ^parents parents ^actor row/actor ^run row/run ^intent row/intent ^summary row/summary
    ^image row/image ^render row/render ^created_ms row/created_ms
-   ^patch (if ($absent? row/patch) nil (get_object evolution/project row/patch))
+   ^patch (if ($absent? row/patch) nil else (get_object evolution/project row/patch))
    ^effects effects ^changes changes
    ^evaluation (evaluation_json evaluation)
    ^original_evaluation (evaluation_json original)
@@ -241,26 +256,25 @@
   (var taken {})
   (var primary {})
   (for row in rows
-    (if_yes (&& (== row/quality "accepted") (> row/parents/.size 0))
+    (if (&& (== row/quality "accepted") (> row/parents/.size 0))
       (let parent row/parents/0)
       (if_not ($has_key? primary parent) (primary .put parent row/id))))
   (var widest 0)
   (var deepest 0)
   (for row in rows
     (if (== row/parents/.size 0)
-      (then
-        (depth .put row/id 0)
-        (column .put row/id 0))
-      (else
-        (let parent row/parents/0)
-        (let level (+ (depth .get parent) 1))
-        (depth .put row/id level)
-        (var col (column .get parent))
-        (if (|| (!= (primary .get parent) row/id) ($has_key? taken $"${level}:${col}"))
-          (then
-            (set col (+ col 1))
-            (while ($has_key? taken $"${level}:${col}") (set col (+ col 1)))))
-        (column .put row/id col)))
+      (depth .put row/id 0)
+      (column .put row/id 0)
+    else
+      (let parent row/parents/0)
+      (let level (+ (depth .get parent) 1))
+      (depth .put row/id level)
+      (var col (column .get parent))
+      (if (|| (!= (primary .get parent) row/id) ($has_key? taken $"${level}:${col}"))
+        (set col (+ col 1))
+        (while ($has_key? taken $"${level}:${col}")
+          (set col (+ col 1))))
+      (column .put row/id col))
     (taken .put $"${(depth .get row/id)}:${(column .get row/id)}" row/id)
     (set widest ($math/max widest (column .get row/id)))
     (set deepest ($math/max deepest (depth .get row/id))))
@@ -284,24 +298,34 @@
   (var heads {})
   (for row in (lines evolution)
     (if (== row/kind "working")
-      (then
-        (var names (?? (heads .get row/head) []))
-        (names .push row/id)
-        (heads .put row/head names))))
+      (var names (?? (heads .get row/head) []))
+      (names .push row/id)
+      (heads .put row/head names)))
   (var nodes [])
   (var last cursor)
   (for item in graph/nodes
     (let row item/row)
-    (if_yes (&& (> row/number cursor) (< nodes/.size page_size))
+    (if (&& (> row/number cursor) (< nodes/.size page_size))
       (set last row/number)
       (nodes .push
-        {^id row/id ^number row/number ^x item/x ^y item/y ^quality row/quality
-         ^parents row/parents ^run row/run ^intent row/intent ^image row/image
-         ^thumbnail (artifact_url name row/render "thumbnail.png")
-         ^heads (?? (heads .get row/id) [])})))
+        {
+          ^id row/id
+          ^number row/number
+          ^x item/x
+          ^y item/y
+          ^quality row/quality
+          ^parents row/parents
+          ^run row/run
+          ^intent row/intent
+          ^image row/image
+          ^thumbnail (artifact_url name row/render "thumbnail.png")
+          ^heads (?? (heads .get row/id) [])})))
   (let count graph/nodes/.size)
   {^nodes nodes ^width graph/width ^height graph/height ^thumb thumb
-   ^cursor last ^more (< last (if (== count 0) 0 (/number (/row (graph/nodes .last)))))
+   ^cursor last ^more (< last (if (== count 0)
+                                0
+                              else
+                                ((Path "number") ((Path "row") (graph/nodes .last)))))
    ^edges_url $"${api_prefix}/projects/${name}/history.svg?v=${count}"
    ^selected (selected evolution)})
 
@@ -316,36 +340,38 @@
     (result/headers .put "referrer-policy" "no-referrer")
     (if ($absent? (result/headers .get "cache-control"))
       (result/headers .put "cache-control" "no-store"))
-    (result/headers .put "content-security-policy"
+    (result/headers .put
+      "content-security-policy"
       "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"))
   result)
 
 (fn content_type [kind : Str] : Str
-  (if (== kind "scene.svg") "image/svg+xml"
-    (if (== kind "scene.pdf") "application/pdf"
-      (if ($str/ends_with? kind ".png") "image/png" "text/plain; charset=utf-8"))))
+  (if (== kind "scene.svg")
+    "image/svg+xml"
+  else
+    (if (== kind "scene.pdf")
+      "application/pdf"
+    else
+      (if ($str/ends_with? kind ".png") "image/png" else "text/plain; charset=utf-8"))))
 
 (fn serve_artifact [bench, name : Str, digest_hex : Str, kind : Str, request]
   (let evolution (project_of bench name))
   (let digest $"sha256:${digest_hex}")
-  (if_not (artifact_kinds .contains? kind)
-    (api_failure 404 "not_found" "unknown artifact kind"))
+  (if_not (artifact_kinds .contains? kind) (api_failure 404 "not_found" "unknown artifact kind"))
   (let path
     (try (artifact_path evolution/project digest kind)
       catch StoreError (api_failure 404 "not_found" "unknown artifact")))
   (if_not ($fs/exists? path) (api_failure 404 "not_found" "unknown artifact"))
   (let tag $"\"${digest_hex}-${kind}\"")
   (if (== (?? request/headers/if-none-match "") tag)
-    (then
-      (var unchanged (text 304 ""))
-      (unchanged/headers .put "etag" tag)
-      (return unchanged)))
+    (var unchanged (text 304 ""))
+    (unchanged/headers .put "etag" tag)
+    (return unchanged))
   (var result (bytes 200 ($fs/read_bytes path)))
   (result/headers .put "content-type" (content_type kind))
   (result/headers .put "etag" tag)
   (result/headers .put "cache-control" "private, max-age=31536000, immutable")
-  (if (== kind "scene.pdf")
-    (result/headers .put "content-disposition" "inline"))
+  (if (== kind "scene.pdf") (result/headers .put "content-disposition" "inline"))
   result)
 
 (fn export_response [bench, name : Str, request]
@@ -355,14 +381,20 @@
   (let row (try (revision_row evolution revision)
              catch StoreError (api_failure 404 "not_found" $"there is no revision ${revision}")))
   (let kind
-    (if (== format "svg") "scene.svg"
-      (if (== format "pdf") "scene.pdf"
-        (if (== format "png") "observation.png"
+    (if (== format "svg")
+      "scene.svg"
+    else
+      (if (== format "pdf")
+        "scene.pdf"
+      else
+        (if (== format "png")
+          "observation.png"
+        else
           (api_failure 400 "invalid_request" "format is svg, pdf, or png")))))
   (verify_bundle evolution/project row/render)
   (var result (bytes 200 ($fs/read_bytes (artifact_path evolution/project row/render kind))))
   (result/headers .put "content-type" (content_type kind))
-  (let extension (if (== format "png") "png" format))
+  (let extension (if (== format "png") "png" else format))
   (result/headers .put "content-disposition"
     $"attachment; filename=\"${name}-${revision}.${extension}\"")
   result)
@@ -371,15 +403,17 @@
 
 (fn request_data [request] : Any
   (let data (try ($json/parse request/body ^^strict ^max_depth 16)
-              catch Any (api_failure 400 "invalid_request" "The request must contain a JSON object.")))
-  (if_not (== ($head data) Map) (api_failure 400 "invalid_request" "The request must contain a JSON object."))
+              catch Error (api_failure 400 "invalid_request" "The request must contain a JSON object.")))
+  (if_not (== ($head data) Map)
+    (api_failure 400 "invalid_request" "The request must contain a JSON object."))
   data)
 
 (fn field [data, key : Str, ^default fallback = nil] : Any
-  (let value (try (data .get key) catch Any nil))
+  (let value (try (data .get key) catch Fault nil))
   (if ($absent? value)
     (if ($absent? fallback)
       (api_failure 400 "invalid_request" $"Missing ${key}.")
+    else
       (return fallback)))
   value)
 
@@ -390,31 +424,35 @@
   value)
 
 (fn int_field [data, key : Str, ^default fallback = nil] : Any
-  (let value (field data key ^default (if ($absent? fallback) nil fallback)))
+  (let value (field data key ^default (if ($absent? fallback) nil else fallback)))
   (if (== ($head value) Int) (return value))
   (if (&& (== ($head value) Float) (== ($math/trunc value) value)) (return ($to_int value)))
   (if (== ($head value) Str)
-    (return (try ($parse/parse_int value)
-              catch Any (api_failure 400 "invalid_request" $"${key} must be a whole number."))))
+    (return
+      (try
+        ($parse/parse_int value)
+      catch Error
+        (api_failure 400 "invalid_request" $"${key} must be a whole number."))))
   (api_failure 400 "invalid_request" $"${key} must be a whole number."))
 
 # A repeated mutation with the same key returns the first result instead of
 # acting again.
 (fn request_identity [value]
   (if (== ($head value) Map)
-    (then
-      (let pairs [])
-      (for key in (sorted_keys value)
-        (pairs .push [key (request_identity (value .get key))]))
-      (return ["object" pairs])))
-  (if (== ($head value) List)
-    (return ["array" ($map value request_identity)]))
+    (let pairs [])
+    (for key in (sorted_keys value)
+      (pairs .push [key (request_identity (value .get key))]))
+    (return ["object" pairs]))
+  (if (== ($head value) List) (return ["array" ($map value request_identity)]))
   ["scalar" value])
 
 (fn idempotent [bench, evolution, key : Str, kind : Str, body, ^input input = nil]
   (if (|| (== key "") (> ($str/byte_size key) 128))
-    (api_failure 400 "invalid_request" "Every change needs an idempotency_key of at most 128 characters."))
-  (let root ($path/join (if ($absent? evolution) bench/home evolution/project/root) ".requests"))
+    (api_failure
+      400
+      "invalid_request"
+      "Every change needs an idempotency_key of at most 128 characters."))
+  (let root ($path/join (if ($absent? evolution) bench/home else evolution/project/root) ".requests"))
   ($fs/make_dir root)
   ($fs/set_mode root 448)
   (let identity ($crypto/sha256 key))
@@ -426,17 +464,23 @@
     (if ($absent? lock) ($sleep 1)))
   (try
   (if ($fs/exists? path)
-    (then
-      (let saved ($serde/read_data ($fs/read_text path)))
-      (if (!= saved/fingerprint fingerprint)
-        (api_failure 409 "idempotency_conflict" "This idempotency key belongs to a different request."))
-      (if (== saved/state "completed") (return saved/result))
-      (api_failure 409 "idempotency_incomplete"
-        "The earlier attempt may have acted before stopping. Inspect its project/job before submitting a new request; this key will not replay the operation.")))
+    (let saved ($serde/read_data ($fs/read_text path)))
+    (if (!= saved/fingerprint fingerprint)
+      (api_failure
+        409
+        "idempotency_conflict"
+        "This idempotency key belongs to a different request."))
+    (if (== saved/state "completed") (return saved/result))
+    (api_failure
+      409
+      "idempotency_incomplete"
+      "The earlier attempt may have acted before stopping. Inspect its project/job before submitting a new request; this key will not replay the operation."))
   (if_not ($absent? evolution)
     (let old (evolution/project/db .Db:query_one "SELECT key FROM idempotency WHERE key = ?" key))
     (if_not ($absent? old)
-      (api_failure 409 "legacy_idempotency"
+      (api_failure
+        409
+        "legacy_idempotency"
         "This key has an older receipt without a request fingerprint. Inspect the existing result before using a new key.")))
   # Claim before any potentially yielding work. A crash/cancellation leaves an
   # explicit uncertain outcome, never permission to blindly repeat an effect.
@@ -458,8 +502,8 @@
     (spawn ^lane root
       (try
         (execute_run evolution agent run_id)
-      catch Any
-        ($println $"run ${name}.${run_id} stopped: ${$err/message}"))))
+      catch Throwable
+        ($println $"run ${name}.${run_id} stopped: ${$err/.message}"))))
   (bench/tasks .push task)
   nil)
 
@@ -470,10 +514,9 @@
 (fn name_from [bench, prompt : Str] : Str
   (var words [])
   (for found in ($regex/find_all (Regex "[a-z][a-z0-9]*") ($str/lower prompt))
-    (if (&& (< words/.size 3) (! (filler .contains? found/text)))
-      (words .push found/text)))
+    (if (&& (< words/.size 3) (! (filler .contains? found/text))) (words .push found/text)))
   (let base
-    (if (== words/.size 0) "drawing" ($str/slice_bytes ($str/join words "-") 0 40)))
+    (if (== words/.size 0) "drawing" else ($str/slice_bytes ($str/join words "-") 0 40)))
   (var name base)
   (var n 2)
   (while (|| (! (valid_id? name)) ($fs/exists? (project_dir bench name)))
@@ -485,9 +528,12 @@
   (let prompt (text_field data "prompt"))
   (if (== ($str/trim prompt) "") (api_failure 400 "invalid_request" "Describe what to draw."))
   (let given ($str/trim (text_field data "name" ^default "" ^limit 64)))
-  (let name (if (== given "") (name_from bench prompt) given))
+  (let name (if (== given "") (name_from bench prompt) else given))
   (if_not (valid_id? name)
-    (api_failure 400 "invalid_request" "A project name is a letter followed by letters, digits, _ or -."))
+    (api_failure
+      400
+      "invalid_request"
+      "A project name is a letter followed by letters, digits, _ or -."))
   (if ($fs/exists? (project_dir bench name))
     (api_failure 409 "exists" $"A project named ${name} already exists."))
   (let width (int_field data "width" ^default 1024))
@@ -518,22 +564,28 @@
   (let evolution (project_of bench name))
   (let from (text_field data "from" ^limit 32))
   (let given ($str/trim (text_field data "name" ^default "" ^limit 64)))
-  (let line_name (if (== given "") (free_line_name evolution from) given))
+  (let line_name (if (== given "") (free_line_name evolution from) else given))
   (let direction ($str/trim (text_field data "prompt" ^default "")))
   (let source (try (revision_row evolution from)
                 catch StoreError (api_failure 404 "not_found" $"there is no revision ${from}")))
   (var goal nil)
-  (if_yes (!= direction "")
+  (if (!= direction "")
     (let current (goal_of evolution source/goal))
     (let goal_id (next_goal_id evolution))
     (let planned
-      (plan_goal (require_agent bench) $"${current/request}\nNew direction: ${direction}" goal_id
-        ^media evolution/project/record/media))
+      (plan_goal ^media evolution/project/record/media
+        (require_agent bench)
+        ($to_str
+          current/request
+          """
+New direction: """
+          direction)
+        goal_id))
     (let request planned/request)
     (let predecessor current/id)
     (set goal
-      ($node/rebuild planned
-        ^props {^id goal_id ^request request ^predecessor predecessor ^instruction direction})))
+      ($node/rebuild ^props {^id goal_id ^request request ^predecessor predecessor ^instruction direction}
+        planned)))
   (fork evolution from line_name ^goal goal)
   (var result (project_json bench name))
   (result .put "line" line_name)
@@ -560,11 +612,15 @@
 (fn stamp [ms : Int] : Str
   (let total (/ ($math/max 0 ms) 1000))
   (let seconds (// total 60))
-  $"${(/ total 60)}:${(if (< seconds 10) \"0\" \"\")}${seconds}")
+  $"${(/ total 60)}:${(if (< seconds 10) \"0\" else \"\")}${seconds}")
 
 (fn without_prefix [text : Str, prefix : Str] : Str
   (if ($str/starts_with? text prefix)
-    ($str/slice_bytes text ($str/byte_size prefix) (- ($str/byte_size text) ($str/byte_size prefix)))
+    ($str/slice_bytes
+      text
+      ($str/byte_size prefix)
+      (- ($str/byte_size text) ($str/byte_size prefix)))
+  else
     text))
 
 (fn capitalized [text : Str] : Str
@@ -575,26 +631,36 @@
 (fn activity_item [row] : Any
   (let data (read_canonical row/body))
   (match row/kind
-    (when "run_started"
+    when "run_started"
       (if ($absent? data/goal)
         {^tone "info" ^text $"Resumed from ${data/head}."}
-        {^tone "info" ^text $"Started on ${data/head}, working toward ${data/goal}."}))
-    (when "goal_changed"
-      {^tone "info" ^text $"The goal changed to ${data/goal}: the instruction is now part of it."})
-    (when "candidate_rendered"
-      {^tone "info" ^text $"Drew ${data/revision}: ${(first_line data/plan)}"})
-    (when "revision_published"
+      else
+        {^tone "info" ^text $"Started on ${data/head}, working toward ${data/goal}."})
+    when "goal_changed"
+      {^tone "info" ^text $"The goal changed to ${data/goal}: the instruction is now part of it."}
+    when "candidate_rendered"
+      {^tone "info" ^text $"Drew ${data/revision}: ${(first_line data/plan)}"}
+    when "revision_published"
       (if (== data/quality "accepted")
         {^tone "good" ^text $"${data/revision} accepted."}
+      else
         (if (== data/quality "rejected")
-          {^tone "warn" ^text $"${data/revision} rejected: ${(without_prefix data/reason \"Rejected: \")}"}
-          {^tone "warn" ^text $"${data/revision} kept as an unreviewed trial. ${data/reason}"})))
-    (when "run_note"
-      {^tone (if (== data/kind "reply_closed") "info" "warn") ^text (capitalized data/message)})
-    (when "run_finished"
-      {^tone (if (== data/status "complete") "good" (if (== data/status "failed") "bad" "warn"))
-       ^text $"Finished ${data/status}. ${data/reason}"})
-    (else nil)))
+          {
+            ^tone "warn"
+            ^text ($to_str data/revision " rejected: " (without_prefix data/reason "Rejected: "))}
+        else
+          {^tone "warn" ^text $"${data/revision} kept as an unreviewed trial. ${data/reason}"}))
+    when "run_note"
+      {^tone (if (== data/kind "reply_closed") "info" else "warn") ^text (capitalized data/message)}
+    when "run_finished"
+      {
+        ^tone (if (== data/status "complete")
+                "good"
+              else
+                (if (== data/status "failed") "bad" else "warn"))
+        ^text $"Finished ${data/status}. ${data/reason}"}
+    else
+      nil))
 
 # A run's committed events as readable lines, oldest first, each stamped with
 # the time since the run began. A goal change carries no run, so those of the
@@ -610,13 +676,12 @@
     (db .Db:query
       "SELECT seq, kind, run, body, created_ms FROM events WHERE seq >= ? AND (run = ? OR (run IS NULL AND kind = 'goal_changed' AND seq <= ?)) ORDER BY seq"
       span/first run_id span/last)
-    (let item (try (activity_item event) catch Any nil))
-    (if_yes (! ($absent? item))
-      (if (|| (!= event/kind "goal_changed") (== (/line (read_canonical event/body)) row/line))
-        (then
-          (item .put "at" (stamp (- event/created_ms row/created_ms)))
-          (item .put "kind" event/kind)
-          (items .push item)))))
+    (let item (try (activity_item event) catch Error nil))
+    (if (! ($absent? item))
+      (if (|| (!= event/kind "goal_changed") (== ((Path "line") (read_canonical event/body)) row/line))
+        (item .put "at" (stamp (- event/created_ms row/created_ms)))
+        (item .put "kind" event/kind)
+        (items .push item))))
   {^run run_id ^status row/status
    ^lines ($drop items ($math/max 0 (- items/.size 200)))})
 
@@ -730,7 +795,7 @@
   (let body (record_json (read_canonical row/body)))
   ($json/stringify
     {^seq ($to_str row/seq) ^kind row/kind ^project name ^run row/run
-     ^job (if ($absent? row/run) nil $"${name}.${row/run}")
+     ^job (if ($absent? row/run) nil else $"${name}.${row/run}")
      ^revision row/revision ^data body ^at row/created_ms}))
 
 (fn send_events [bench, peer] : Nil
@@ -738,13 +803,13 @@
   (let evolution (project_of bench peer/project))
   (let rows (events_after evolution/project peer/last ^limit 500))
   (for row in rows
-    (if_yes (!= (ws_send peer/connection (event_frame peer/project row)) 0)
+    (if (!= (ws_send peer/connection (event_frame peer/project row)) 0)
       # A dropped frame invalidates the stream; the client resyncs.
       (peer .put "closed" true)
       (ws_close peer/connection)
       (return nil))
     (peer .put "last" row/seq))
-  (if_yes (== rows/.size 500)
+  (if (== rows/.size 500)
     (ws_send peer/connection ($json/stringify {^kind "resync" ^project peer/project}))
     (peer .put "closed" true)
     (ws_close peer/connection))
@@ -754,7 +819,10 @@
   (var kept [])
   (for peer in bench/peers/.get
     (if_not peer/closed
-      (try (send_events bench peer) catch Any (peer .put "closed" true))
+      (try
+        (send_events bench peer)
+      catch Error
+        (peer .put "closed" true))
       (kept .push peer)))
   (bench/peers .set ($filter kept (fn [peer] (! peer/closed))))
   nil)
@@ -770,162 +838,236 @@
   (let rest ($drop parts 2))
   (let count rest/.size)
   (if (&& (== count 1) (== rest/0 "projects"))
-    (then
-      (if (== method "GET")
-        (return (respond 200 {^projects (project_names bench)})))
-      (if (== method "POST")
-        (then
-          (let data (request_data request))
-          (return (respond 201
-            (idempotent ^input data bench nil (text_field data "idempotency_key" ^limit 128) "project"
-              (fn [] (create_project_from bench data)))))))))
-  (if_yes (&& (>= count 2) (== rest/0 "jobs"))
+    (if (== method "GET") (return (respond 200 {^projects (project_names bench)})))
+    (if (== method "POST")
+      (let data (request_data request))
+      (return
+        (respond
+          201
+          (idempotent ^input data
+            bench
+            nil
+            (text_field ^limit 128 data "idempotency_key")
+            "project"
+            (fn []
+              (create_project_from bench data)))))))
+  (if (&& (>= count 2) (== rest/0 "jobs"))
     (let job rest/1)
     (let pieces ($str/split job "."))
     (if (!= pieces/.size 2) (api_failure 404 "not_found" $"there is no job ${job}"))
     (let name pieces/0)
     (let run_id pieces/1)
     (let evolution (project_of bench name))
-    (let row (try (run_row evolution run_id)
-               catch StoreError (api_failure 404 "not_found" $"there is no job ${job}")))
+    (let row
+      (try
+        (run_row evolution run_id)
+      catch StoreError
+        (api_failure 404 "not_found" $"there is no job ${job}")))
     (if (&& (== count 2) (== method "GET"))
-      (then
-        (var result (run_json name row))
-        (let shown (model_view evolution run_id))
-        (result .put "model_view" (if ($absent? shown) nil (record_json shown)))
-        (return (respond 200 result))))
+      (var result (run_json name row))
+      (let shown (model_view evolution run_id))
+      (result .put "model_view" (if ($absent? shown) nil else (record_json shown)))
+      (return (respond 200 result)))
     (if (&& (== count 3) (== method "GET") (== rest/2 "activity"))
       (return (respond 200 (activity_json evolution run_id))))
     (if (&& (== count 3) (== method "POST") (== rest/2 "cancel"))
-      (then
-        (let data (request_data request))
-        (return (respond 200
-          (idempotent ^input data bench evolution (text_field data "idempotency_key" ^limit 128) $"cancel/${run_id}"
-            (fn [] (run_json name (cancel_run evolution run_id))))))))
+      (let data (request_data request))
+      (return
+        (respond
+          200
+          (idempotent ^input data
+            bench
+            evolution
+            (text_field ^limit 128 data "idempotency_key")
+            $"cancel/${run_id}"
+            (fn []
+              (run_json name (cancel_run evolution run_id)))))))
     (if (&& (== count 3) (== method "POST") (== rest/2 "steer"))
-      (then
-        (let data (request_data request))
-        (return (respond 202
-          (idempotent ^input data bench evolution (text_field data "idempotency_key" ^limit 128) $"steer/${run_id}"
-            (fn [] (run_json name
-              (steer_run evolution run_id (text_field data "instruction" ^limit 2000)))))))))
+      (let data (request_data request))
+      (return
+        (respond
+          202
+          (idempotent ^input data
+            bench
+            evolution
+            (text_field ^limit 128 data "idempotency_key")
+            $"steer/${run_id}"
+            (fn []
+              (run_json
+                name
+                (steer_run evolution run_id (text_field ^limit 2000 data "instruction"))))))))
     (if (&& (== count 3) (== method "POST") (== rest/2 "resume"))
-      (then
-        (let data (request_data request))
-        (return (respond 202
-          (idempotent ^input data bench evolution (text_field data "idempotency_key" ^limit 128) $"resume/${run_id}"
+      (let data (request_data request))
+      (return
+        (respond
+          202
+          (idempotent ^input data
+            bench
+            evolution
+            (text_field ^limit 128 data "idempotency_key")
+            $"resume/${run_id}"
             (fn []
               (require_agent bench)
               (let resumed (resume_run evolution run_id))
               (launch bench name run_id)
-              (run_json name resumed))))))))
+              (run_json name resumed)))))))
   (if (|| (< count 2) (!= rest/0 "projects"))
     (api_failure 404 "not_found" "This route is not available."))
   (let name rest/1)
   (let evolution (project_of bench name))
-  (let section (if (> count 2) rest/2 ""))
-  (if_yes (&& (== section "references") (== count 3) (== method "POST"))
+  (let section (if (> count 2) rest/2 else ""))
+  (if (&& (== section "references") (== count 3) (== method "POST"))
     (let data (request_data request))
-    (let line (text_field data "line" ^default "main" ^limit 64))
-    (if_not ($absent? (active_run evolution line)) (api_failure 409 "line_busy" "Finish or cancel the drawing run before attaching a reference."))
-    (let encoded (text_field data "data" ^limit 5592410))
-    (let image (try ($base64/decode encoded) catch Any (api_failure 400 "invalid_image" "Invalid PNG base64.")))
-    (return (respond 201 (idempotent ^input data bench evolution
-      (text_field data "idempotency_key" ^limit 128) "reference"
-      (fn [] (import_reference evolution line image ^label (text_field data "label" ^default "Reference" ^limit 200)))))))
-  (if_yes (&& (== section "references") (== count 5) (== method "GET"))
+    (let line (text_field ^default "main" ^limit 64 data "line"))
+    (if_not ($absent? (active_run evolution line))
+      (api_failure 409 "line_busy" "Finish or cancel the drawing run before attaching a reference."))
+    (let encoded (text_field ^limit 5592410 data "data"))
+    (let image
+      (try
+        ($base64/decode encoded)
+      catch Error
+        (api_failure 400 "invalid_image" "Invalid PNG base64.")))
+    (return
+      (respond
+        201
+        (idempotent ^input data
+          bench
+          evolution
+          (text_field ^limit 128 data "idempotency_key")
+          "reference"
+          (fn []
+            (import_reference ^label (text_field ^default "Reference" ^limit 200 data "label")
+              evolution
+              line
+              image))))))
+  (if (&& (== section "references") (== count 5) (== method "GET"))
     (let scene (value evolution rest/3))
-    (if_yes (== scene/schema "raster-painting/v2")
+    (if (== scene/schema "raster-painting/v2")
       (for resource in ($body (($body scene) .first))
-        (if_yes (&& (== (kind_of resource) "reference") (== resource/id rest/4))
+        (if (&& (== (kind_of resource) "reference") (== resource/id rest/4))
           (let result (bytes 200 (get_asset evolution/project resource/asset)))
           (result/headers .put "content-type" "image/png")
           (return result))))
     (api_failure 404 "not_found" "Reference is not attached to this revision."))
-  (if (&& (== count 2) (== method "GET"))
-    (return (respond 200 (project_json bench name))))
+  (if (&& (== count 2) (== method "GET")) (return (respond 200 (project_json bench name))))
   (if (&& (== section "history") (== method "GET"))
-    (return (respond 200 (history_json bench name (int_field request/params "cursor" ^default -1)))))
+    (return (respond 200 (history_json bench name (int_field ^default -1 request/params "cursor")))))
   (if (&& (== section "history.svg") (== method "GET"))
-    (then
-      (let graph (layout evolution))
-      (var result (text 200 (edges_svg graph/width graph/height graph/edges)))
-      (result/headers .put "content-type" "image/svg+xml")
-      (return result)))
+    (let graph (layout evolution))
+    (var result (text 200 (edges_svg graph/width graph/height graph/edges)))
+    (result/headers .put "content-type" "image/svg+xml")
+    (return result))
   (if (&& (== section "revisions") (== count 4) (== method "GET"))
-    (return (respond 200
-      (try (revision_json bench name rest/3)
-        catch StoreError (api_failure 404 "not_found" $"there is no revision ${rest/3}")))))
+    (return
+      (respond
+        200
+        (try
+          (revision_json bench name rest/3)
+        catch StoreError
+          (api_failure 404 "not_found" $"there is no revision ${rest/3}")))))
   (if (&& (== section "revisions") (== count 5) (== rest/4 "scene") (== method "GET"))
-    (then
-      (let scene (try (value evolution rest/3)
-                   catch StoreError (api_failure 404 "not_found" $"there is no revision ${rest/3}")))
-      (let entries (index_scene scene))
-      (let wanted (text_field request/params "selection" ^default "" ^limit 2000))
-      (var objects [])
-      (for id in ($str/split wanted ",")
-        (let entry (entries .get ($str/trim id)))
-        (if_not ($absent? entry)
-          (objects .push {^id entry/id ^kind entry/kind ^parent entry/parent
-                          ^source (canonical entry/node)
-                          ^bounds (world_bounds entries entry/id)})))
-      (return (respond 200 {^revision rest/3 ^objects ($take objects 20)
-                            ^ids ($take ($map ($into ($to_pairs_stream entries) []) (fn [pair] ($to_str pair/0))) 2000)}))))
+    (let scene
+      (try
+        (value evolution rest/3)
+      catch StoreError
+        (api_failure 404 "not_found" $"there is no revision ${rest/3}")))
+    (let entries (index_scene scene))
+    (let wanted (text_field ^default "" ^limit 2000 request/params "selection"))
+    (var objects [])
+    (for id in ($str/split wanted ",")
+      (let entry (entries .get ($str/trim id)))
+      (if_not ($absent? entry)
+        (objects .push
+          {
+            ^id entry/id
+            ^kind entry/kind
+            ^parent entry/parent
+            ^source (canonical entry/node)
+            ^bounds (world_bounds entries entry/id)})))
+    (return
+      (respond
+        200
+        {
+          ^revision rest/3
+          ^objects ($take objects 20)
+          ^ids ($take
+                 ($map ($into ($to_pairs_stream entries) []) (fn [pair] ($to_str pair/0)))
+                 2000)})))
   (if (&& (== section "lines") (== method "POST"))
-    (then
-      (let data (request_data request))
-      (return (respond 201
-        (idempotent ^input data bench evolution (text_field data "idempotency_key" ^limit 128) "line"
-          (fn [] (fork_line bench name data)))))))
+    (let data (request_data request))
+    (return
+      (respond
+        201
+        (idempotent ^input data
+          bench
+          evolution
+          (text_field ^limit 128 data "idempotency_key")
+          "line"
+          (fn []
+            (fork_line bench name data))))))
   (if (&& (== section "runs") (== method "POST"))
-    (then
-      (let data (request_data request))
-      (return (respond 202
-        (idempotent ^input data bench evolution (text_field data "idempotency_key" ^limit 128) "run"
-          (fn [] (start_job bench name data)))))))
+    (let data (request_data request))
+    (return
+      (respond
+        202
+        (idempotent ^input data
+          bench
+          evolution
+          (text_field ^limit 128 data "idempotency_key")
+          "run"
+          (fn []
+            (start_job bench name data))))))
   (if (&& (== section "selection") (== method "POST"))
-    (then
-      (let data (request_data request))
-      (return (respond 200
-        (idempotent ^input data bench evolution (text_field data "idempotency_key" ^limit 128) "selection"
+    (let data (request_data request))
+    (return
+      (respond
+        200
+        (idempotent ^input data
+          bench
+          evolution
+          (text_field ^limit 128 data "idempotency_key")
+          "selection"
           (fn []
             (let version
-              (select evolution (text_field data "revision" ^limit 32)
-                ^expected_version (int_field data "expected_version")))
-            {^selected (selected evolution) ^metadata_version version}))))))
+              (select ^expected_version (int_field data "expected_version")
+                evolution
+                (text_field ^limit 32 data "revision")))
+            {^selected (selected evolution) ^metadata_version version})))))
   (if (&& (== section "diff") (== method "GET"))
-    (then
-      (let report
-        (try (compare evolution (text_field request/params "left" ^limit 32)
-               (text_field request/params "right" ^limit 32))
-          catch StoreError (api_failure 404 "not_found" $err/message)))
-      (return (respond 200
-        {^lines report/lines ^same_profile report/same_profile
-         ^pixel_changes report/diff/pixel_changes ^semantic_changes report/diff/semantic_changes
-         ^left (record_json_map name report/left) ^right (record_json_map name report/right)}))))
+    (let report
+      (try
+        (compare
+          evolution
+          (text_field ^limit 32 request/params "left")
+          (text_field ^limit 32 request/params "right"))
+      catch StoreError
+        (api_failure 404 "not_found" $err/.message)))
+    (return
+      (respond
+        200
+        {
+          ^lines report/lines
+          ^same_profile report/same_profile
+          ^pixel_changes report/diff/pixel_changes
+          ^semantic_changes report/diff/semantic_changes
+          ^left (record_json_map name report/left)
+          ^right (record_json_map name report/right)})))
   (if (&& (== section "replays") (== method "POST"))
-    (then
-      (let data (request_data request))
-      (let report
-        (try (replay_exact evolution (text_field data "from" ^limit 32) (text_field data "to" ^limit 32))
-          catch StoreError (api_failure 400 $err/code $err/message)))
-      (return (respond 200 report))))
-  (if (&& (== section "exports") (== method "GET"))
-    (return (export_response bench name request)))
+    (let data (request_data request))
+    (let report
+      (try
+        (replay_exact evolution (text_field ^limit 32 data "from") (text_field ^limit 32 data "to"))
+      catch StoreError
+        (api_failure 400 $err/code $err/.message)))
+    (return (respond 200 report)))
+  (if (&& (== section "exports") (== method "GET")) (return (export_response bench name request)))
   (if (&& (== section "artifacts") (== count 5) (== method "GET"))
     (return (serve_artifact bench name rest/3 rest/4 request)))
   (if (&& (== section "events") (== method "GET"))
-    (then
-      (let last (int_field request/params "last" ^default 0))
-      (return
-        (ws_accept request
-          ^on_open (fn [connection]
-            (let peer {^connection connection ^project name ^last last ^!closed})
-            (bench/peers/.get .push peer)
-            (send_events bench peer))
-          ^on_close (fn [connection]
-            (for peer in bench/peers/.get
-              (if (same? peer/connection connection) (peer .put "closed" true))))))))
+    (let last (int_field ^default 0 request/params "last"))
+    (return
+      (ws_accept ^on_open (fn [connection] (let peer {^connection connection ^project name ^last last ^!closed}) (bench/peers/.get .push peer) (send_events bench peer)) ^on_close (fn [connection] (for peer in bench/peers/.get (if (same? peer/connection connection) (peer .put "closed" true))))
+        request)))
   (api_failure 404 "not_found" "This route is not available."))
 
 (fn record_json_map [name : Str, side] : Any
@@ -934,14 +1076,23 @@
 
 (fn error_response [status : Int, code : Str, message : Str, ^extra extra = nil]
   (var body {^code code ^message message})
-  (if_not ($absent? extra) (for [key value] in extra (body .put ($to_str key) value)))
+  (if_not ($absent? extra) (map_for [key value] in extra (body .put ($to_str key) value)))
   (respond status body))
 
 (fn store_status [code : Str] : Int
-  (if (["stale_head" "stale_version" "line_busy" "line_exists" "exists" "project_busy"] .contains? code) 409
-    (if ($str/starts_with? code "unknown_") 404
-      (if (["missing_dependency"] .contains? code) 503
-        (if (["corrupt_object" "corrupt_artifact" "missing_object" "missing_artifact"] .contains? code) 500 400)))))
+  (if (["stale_head" "stale_version" "line_busy" "line_exists" "exists" "project_busy"] .contains? code)
+    409
+  else
+    (if ($str/starts_with? code "unknown_")
+      404
+    else
+      (if (["missing_dependency"] .contains? code)
+        503
+      else
+        (if (["corrupt_object" "corrupt_artifact" "missing_object" "missing_artifact"] .contains? code)
+          500
+        else
+          400)))))
 
 # Host, origin, and token checks wrap every request (section 14.6).
 (fn guarded [bench, request]
@@ -950,7 +1101,7 @@
   (let origin (?? request/headers/origin ""))
   (if (&& (!= origin "") (! (bench/origins .contains? origin)))
     (return (error_response 403 "forbidden" "This origin is not allowed.")))
-  (if_yes (&& (!= request/method "GET") (!= request/method "HEAD"))
+  (if (&& (!= request/method "GET") (!= request/method "HEAD"))
     (if (! (bench/origins .contains? origin))
       (return (error_response 403 "forbidden" "A same-origin request is required.")))
     (if (!= (?? request/headers/x-imagination-token "") bench/token)
@@ -958,25 +1109,26 @@
   (try
     (route bench request)
   catch ApiError
-    (error_response $err/status $err/code $err/message)
+    (error_response $err/status $err/code $err/.message)
   catch StoreError
     (let status (store_status $err/code))
     (if (== $err/code "stale_head")
-      (error_response status $err/code $err/message ^extra {^current_head $err/detail})
-      (error_response status $err/code $err/message))
+      (error_response ^extra {^current_head $err/detail} status $err/code $err/.message)
+    else
+      (error_response status $err/code $err/.message))
   catch DomainError
-    (error_response 400 $err/code $err/message)
+    (error_response 400 $err/code $err/.message)
   catch RenderError
-    ($println $"${request/method} ${request/path} render failed at ${$err/stage}: ${$err/message}")
-    (error_response (if (== $err/code "missing_dependency") 503 500)
-      (if (== $err/code "missing_dependency") "missing_dependency" "renderer_failed") $err/message)
+    ($println $"${request/method} ${request/path} render failed at ${$err/stage}: ${$err/.message}")
+    (error_response (if (== $err/code "missing_dependency") 503 else 500)
+      (if (== $err/code "missing_dependency") "missing_dependency" else "renderer_failed") $err/.message)
   catch ModelError
     # The browser shows the message; the terminal gets it too, with the code.
-    ($println $"${request/method} ${request/path} model call failed (${$err/code}): ${$err/message}")
+    ($println $"${request/method} ${request/path} model call failed (${$err/code}): ${$err/.message}")
     ($io/flush_stdout)
-    (error_response 502 "model_failed" $err/message)
-  catch Any
-    ($println $"${request/method} ${request/path} failed: ${$err/message}")
+    (error_response 502 "model_failed" $err/.message)
+  catch Throwable
+    ($println $"${request/method} ${request/path} failed: ${$err/.message}")
     (error_response 500 "internal_error" "The request failed; see the server output.")))
 
 # Serve the workbench on 127.0.0.1. `port` 0 picks a free port; the actual
@@ -996,6 +1148,6 @@
       ^request_timeout_ms 180000 ^tick_ms 250
       ^on_tick (fn [] (pump bench)))
   ensure
-    (for [name evolution] in bench/projects
-      (try (close_evolution evolution) catch Any nil)))
+    (map_for [name evolution] in bench/projects
+      (try (close_evolution evolution) catch Error nil)))
   0)

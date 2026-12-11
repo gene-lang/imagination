@@ -1,15 +1,15 @@
 # Runs on an Evolution: persisted progress, events, cancellation, steering.
-(import $test [describe it assert_equal run])
-(import $db/sqlite [Db])
-(import [scratch test_profile error_code] ^from "./support")
-(import [read_domain read_canonical canonical digest_of] ^from "../src/scene")
-(import [fixture_agent] ^from "../src/adapters/model")
-(import [validate_goal] ^from "../src/evaluation")
-(import [create_evolution open_evolution close_evolution line_row revisions revision_row
-         parents_of fork goal_of view] ^from "../src/evolution")
-(import [start_run execute_run cancel_run steer_run resume_run run_row model_view run_events
-         active_run] ^from "../src/jobs")
-(import [events_after] ^from "../src/store")
+(import $test/[describe it assert_equal run])
+(import $db/sqlite/[Db])
+(import scratch test_profile error_code ^from "./support")
+(import read_domain read_canonical canonical digest_of ^from "../src/scene")
+(import fixture_agent ^from "../src/adapters/model")
+(import validate_goal ^from "../src/evaluation")
+(import create_evolution open_evolution close_evolution line_row revisions revision_row
+         parents_of fork goal_of view ^from "../src/evolution")
+(import start_run execute_run cancel_run steer_run resume_run run_row model_view run_events
+         active_run ^from "../src/jobs")
+(import events_after ^from "../src/store")
 
 (fn goal [] : Any
   (validate_goal
@@ -29,7 +29,7 @@
 
 (fn edit [input, checks : Str, operations : Str] : Str
   (let context input/context)
-  (let base (if ($absent? context/pending) context/head context/pending))
+  (let base (if ($absent? context/pending) context/head else context/pending))
   (envelope context "edit"
     $"${checks} (plan \"step\") (patch ^schema 1 ^id \"${context/patch_id}\" ^base \"${base}\" ^goal \"${context/goal}\" (intent \"draw\") ${operations})"))
 

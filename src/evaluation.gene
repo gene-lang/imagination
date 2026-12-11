@@ -6,10 +6,10 @@
 # render profile; it is never rewritten.
 (mod imagination_evaluation)
 
-(import [reject node? kind_of str? list? children_named child_named text_of
-         sorted_keys limits] ^from "./types")
-(import [valid_id? printable?] ^from "./scene_schema")
-(import [index_scene medium_of] ^from "./media")
+(import reject node? kind_of str? list? children_named child_named text_of
+         sorted_keys limits ^from "./types")
+(import valid_id? printable? ^from "./scene_schema")
+(import index_scene medium_of ^from "./media")
 
 (let results ["pass" "partial" "fail" "unknown"])
 (let severities ["major" "minor"])
@@ -20,13 +20,13 @@
 (fn only_props [node, allowed, what : Str] : Nil
   (for name in (sorted_keys ($props node))
     (if_not (allowed .contains? name)
-      (reject "unknown_field" $"${what} has no property ^${name}" ^field [name])))
+      (reject ^field [name] "unknown_field" $"${what} has no property ^${name}")))
   nil)
 
 (fn one_text [node, what : Str, bytes : Int] : Str
   (let items ($body node))
   (if_not (&& (== items/.size 1) (short_text? items/0 bytes))
-    (reject "invalid_field" $"${what} holds one string of at most ${bytes} bytes" ^field [what]))
+    (reject ^field [what] "invalid_field" $"${what} holds one string of at most ${bytes} bytes"))
   items/0)
 
 # ── goals ──────────────────────────────────────────────────────────────────
@@ -42,10 +42,9 @@
   (if_not (&& (node? goal) (== (kind_of goal) "goal"))
     (reject "invalid_goal" "expected a (goal ...) node"))
   (only_props goal ["id" "request" "predecessor" "instruction"] "goal")
-  (if_not (short_text? goal/id 128)
-    (reject "invalid_goal" "goal needs a short ^id" ^field ["id"]))
+  (if_not (short_text? goal/id 128) (reject ^field ["id"] "invalid_goal" "goal needs a short ^id"))
   (if_not (short_text? goal/request 4000)
-    (reject "invalid_goal" "goal needs the original ^request text" ^field ["request"]))
+    (reject ^field ["request"] "invalid_goal" "goal needs the original ^request text"))
   (var seen [])
   (var visual 0)
   (var has_medium false)
@@ -53,40 +52,42 @@
   (for item in ($body goal)
     (if_not (node? item) (reject "invalid_goal" "goal holds requirement and preference nodes"))
     (match (kind_of item)
-      (when "requirement"
+      when "requirement"
         (only_props item ["id" "strength" "check" "text"] "requirement")
         (if_not (valid_id? item/id)
-          (reject "invalid_goal" "a requirement needs a valid ^id" ^field ["id"]))
+          (reject ^field ["id"] "invalid_goal" "a requirement needs a valid ^id"))
         (if (seen .contains? item/id)
-          (reject "invalid_goal" $"requirement ${item/id} appears twice" ^target item/id))
+          (reject ^target item/id "invalid_goal" $"requirement ${item/id} appears twice"))
         (seen .push item/id)
         (if_not (["hard" "soft"] .contains? item/strength)
-          (reject "invalid_goal" "^strength is \"hard\" or \"soft\"" ^target item/id
-            ^field ["strength"]))
+          (reject ^target item/id ^field ["strength"]
+            "invalid_goal"
+            "^strength is \"hard\" or \"soft\""))
         (if_not (["visual" "structural"] .contains? item/check)
-          (reject "invalid_goal" "^check is \"visual\" or \"structural\"" ^target item/id
-            ^field ["check"]))
+          (reject ^target item/id ^field ["check"]
+            "invalid_goal"
+            "^check is \"visual\" or \"structural\""))
         (one_text item "requirement" 600)
-        (if_yes (! ($void? item/text))
-          (if_not (&& (== item/check "structural") (short_text? item/text limits/text_bytes)
-                      (printable? item/text))
-            (reject "invalid_goal" "^text is an exact string on a structural requirement"
-              ^target item/id ^field ["text"])))
-        (if (&& (== item/check "structural") ($void? item/text) (!= item/id "medium"))
-          (reject "invalid_goal" "Only the medium check and exact ^text checks have structural evaluators; describe visible requirements with ^check visual."
-            ^target item/id ^field ["check"]))
+        (if (! ($absent? item/text))
+          (if_not (&& (== item/check "structural") (short_text? item/text limits/text_bytes) (printable? item/text))
+            (reject ^target item/id ^field ["text"]
+              "invalid_goal"
+              "^text is an exact string on a structural requirement")))
+        (if (&& (== item/check "structural") ($absent? item/text) (!= item/id "medium"))
+          (reject ^target item/id ^field ["check"]
+            "invalid_goal"
+            "Only the medium check and exact ^text checks have structural evaluators; describe visible requirements with ^check visual."))
         (if (== item/check "visual") (set visual (+ visual 1)))
         (if (== item/id "medium") (set has_medium true))
-        (body .push item))
-      (when "preference"
+        (body .push item)
+      when "preference"
         (only_props item ["source"] "preference")
         (one_text item "preference" 600)
-        (body .push item))
-      (else (reject "invalid_goal" $"goal has no ${(kind_of item)} child"))))
-  (if (== visual 0)
-    (reject "invalid_goal" "a goal needs at least one visual requirement"))
-  (if_not has_medium
-    (body .push (($parse/read_all medium_requirement) .next)))
+        (body .push item)
+      else
+        (reject "invalid_goal" $"goal has no ${(kind_of item)} child")))
+  (if (== visual 0) (reject "invalid_goal" "a goal needs at least one visual requirement"))
+  (if_not has_medium (body .push (($parse/read_all medium_requirement) .next)))
   ($freeze ($node/rebuild goal ^body body)))
 
 (fn requirements_of [goal] : Any
@@ -109,24 +110,25 @@
   (for item in ($body policy)
     (if_not (node? item) (reject "invalid_policy" "policy holds lock and limit nodes"))
     (match (kind_of item)
-      (when "lock"
+      when "lock"
         (only_props item ["target" "scope"] "lock")
-        (if_not (&& (valid_id? item/target)
-                    (["identity" "geometry" "appearance" "text" "subtree"] .contains? item/scope))
-          (reject "invalid_policy"
-            "a lock needs ^target and a ^scope of identity, geometry, appearance, text, or subtree")))
-      (when "limit"
+        (if_not (&& (valid_id? item/target) (["identity" "geometry" "appearance" "text" "subtree"] .contains? item/scope))
+          (reject
+            "invalid_policy"
+            "a lock needs ^target and a ^scope of identity, geometry, appearance, text, or subtree"))
+      when "limit"
         (only_props item ["name" "value"] "limit")
         (if_not (&& (str? item/name) (== ($head item/value) Int) (> item/value 0))
-          (reject "invalid_policy" "a limit needs ^name and a positive whole ^value")))
-      (else (reject "invalid_policy" $"policy has no ${(kind_of item)} child"))))
+          (reject "invalid_policy" "a limit needs ^name and a positive whole ^value"))
+      else
+        (reject "invalid_policy" $"policy has no ${(kind_of item)} child")))
   ($freeze policy))
 
 # ── structural checks ──────────────────────────────────────────────────────
 
 (fn text_contents [scene] : Any
   (var found [])
-  (for [id entry] in (index_scene scene)
+  (map_for [id entry] in (index_scene scene)
     (if (== entry/kind "text") (found .push (($body entry/node) .first))))
   found)
 
@@ -138,20 +140,29 @@
 (fn structural_checks [goal, scene] : Any
   (var checks [])
   (for item in (requirements_of goal)
-    (if_yes (== item/check "structural")
-      (if ($void? item/text)
-        (then
+    (if (== item/check "structural")
+      (if ($absent? item/text)
+        (checks .push
+          (if (== item/id "medium")
+            (check_node
+              item/id
+              "pass"
+              $"The program passes ${(medium_of scene)} validation."
+              "structural")
+          else
+            (check_node
+              item/id
+              "unknown"
+              "No deterministic evaluator exists for this stored structural requirement."
+              "structural")))
+      else
+        (let wanted item/text)
+        (if ((text_contents scene) .contains? wanted)
           (checks .push
-            (if (== item/id "medium")
-              (check_node item/id "pass" $"The program passes ${(medium_of scene)} validation." "structural")
-              (check_node item/id "unknown" "No deterministic evaluator exists for this stored structural requirement." "structural"))))
-        (else
-          (let wanted item/text)
-          (if ((text_contents scene) .contains? wanted)
-            (checks .push
-              (check_node item/id "pass" $"A text node holds exactly \"${wanted}\"." "structural"))
-            (checks .push
-              (check_node item/id "fail" $"No text node holds exactly \"${wanted}\"." "structural")))))))
+            (check_node item/id "pass" $"A text node holds exactly \"${wanted}\"." "structural"))
+        else
+          (checks .push
+            (check_node item/id "fail" $"No text node holds exactly \"${wanted}\"." "structural"))))))
   checks)
 
 # ── reviews ────────────────────────────────────────────────────────────────
@@ -163,8 +174,7 @@
 (fn read_review [review, goal] : Any
   (if_not (&& (node? review) (== (kind_of review) "review"))
     (reject "invalid_review" "expected a (review ...) node"))
-  (if (> ($size ($props review)) 0)
-    (reject "invalid_review" "review takes no properties"))
+  (if (> ($map_size ($props review)) 0) (reject "invalid_review" "review takes no properties"))
   (let visual (requirement_ids goal "visual"))
   (let structural (requirement_ids goal "structural"))
   (var checks {})
@@ -172,32 +182,40 @@
   (for item in ($body review)
     (if_not (node? item) (reject "invalid_review" "review holds check and issue nodes"))
     (match (kind_of item)
-      (when "check"
+      when "check"
         (only_props item ["requirement" "result" "evidence"] "check")
         (if (> ($size ($body item)) 0) (reject "invalid_review" "check takes properties only"))
         (if_not (structural .contains? item/requirement)
           (if_not (visual .contains? item/requirement)
-            (reject "invalid_review"
-              $"${item/requirement} is not a visual requirement of the goal; report one check for each of: ${($str/join visual \", \")}"
-              ^target item/requirement ^field ["requirement"]))
+            (reject ^target item/requirement ^field ["requirement"]
+              "invalid_review"
+              ($to_str
+                item/requirement
+                " is not a visual requirement of the goal; report one check for each of: "
+                ($str/join visual ", "))))
           (if ($has_key? checks item/requirement)
-            (reject "invalid_review" $"requirement ${item/requirement} is checked twice"
-              ^target item/requirement))
+            (reject ^target item/requirement
+              "invalid_review"
+              $"requirement ${item/requirement} is checked twice"))
           (if_not (results .contains? item/result)
-            (reject "invalid_review" "^result is pass, partial, fail, or unknown"
-              ^target item/requirement ^field ["result"]))
+            (reject ^target item/requirement ^field ["result"]
+              "invalid_review"
+              "^result is pass, partial, fail, or unknown"))
           (if_not (short_text? item/evidence 1000)
-            (reject "invalid_review" "a check cites visible ^evidence in one short string"
-              ^target item/requirement ^field ["evidence"]))
-          (checks .put item/requirement
-            (check_node item/requirement item/result item/evidence "visual"))))
-      (when "issue"
+            (reject ^target item/requirement ^field ["evidence"]
+              "invalid_review"
+              "a check cites visible ^evidence in one short string"))
+          (checks .put
+            item/requirement
+            (check_node item/requirement item/result item/evidence "visual")))
+      when "issue"
         (only_props item ["severity" "target"] "issue")
         (if_not (severities .contains? item/severity)
-          (reject "invalid_review" "an issue ^severity is major or minor" ^field ["severity"]))
+          (reject ^field ["severity"] "invalid_review" "an issue ^severity is major or minor"))
         (one_text item "issue" 1000)
-        (issues .push item))
-      (else (reject "invalid_review" $"review has no ${(kind_of item)} child"))))
+        (issues .push item)
+      else
+        (reject "invalid_review" $"review has no ${(kind_of item)} child")))
   {^checks checks ^issues issues})
 
 # Build the evaluation record for one rendered revision. `review` is the
@@ -207,17 +225,17 @@
                       ^summary summary : Str = "", ^reviewer reviewer : Str = "decision"] : Any
   (var children [])
   (for item in (requirements_of goal)
-    (if_yes (== item/check "visual")
-      (let given (if ($absent? review) nil (review/checks .get item/id)))
+    (if (== item/check "visual")
+      (let given (if ($absent? review) nil else (review/checks .get item/id)))
       (if ($absent? given)
         (children .push (check_node item/id "unknown" "Not reviewed." "visual"))
+      else
         (children .push given))))
   (for check in (structural_checks goal scene) (children .push check))
-  (if_not ($absent? review)
-    (for issue in review/issues (children .push issue)))
+  (if_not ($absent? review) (for issue in review/issues (children .push issue)))
   (if (!= summary "") (children .push `(summary %summary)))
   (let goal_id goal/id)
-  (let who (if ($absent? review) "none" reviewer))
+  (let who (if ($absent? review) "none" else reviewer))
   ($freeze
     `(evaluation ^schema 1 ^revision %revision ^image %image ^goal %goal_id
        ^render_profile %profile ^^structural_valid ^reviewer %who
@@ -229,7 +247,7 @@
   "unknown")
 
 (fn rank [result : Str] : Int
-  (if (== result "pass") 2 (if (== result "partial") 1 0)))
+  (if (== result "pass") 2 else (if (== result "partial") 1 else 0)))
 
 (fn major_issues [evaluation] : Any
   (var found [])
@@ -257,9 +275,16 @@
     (if (< (rank after) (rank before))
       (regressed .push $"${item/id} went from ${before} to ${after}")))
   (if (> regressed/.size 0)
-    {^!accepted
-     ^reason $"Rejected: ${($str/join regressed \"; \")}. The working revision is unchanged."}
-    {^^accepted ^reason "Accepted: no requirement is worse than on the preceding accepted revision."}))
+    {
+      ^!accepted
+      ^reason ($to_str
+                "Rejected: "
+                ($str/join regressed "; ")
+                ". The working revision is unchanged.")}
+  else
+    {
+      ^^accepted
+      ^reason "Accepted: no requirement is worse than on the preceding accepted revision."}))
 
 # [hard requirements passed, total rank]: larger is better.
 (fn score [goal, evaluation] : Any
@@ -286,22 +311,18 @@
   (var shortfall [])
   (if (|| (!= evaluation/revision revision) (!= evaluation/image image))
     (reasons .push "the review is not bound to the current revision and image"))
-  (if (!= evaluation/goal goal/id)
-    (reasons .push "the review was made for another goal"))
+  (if (!= evaluation/goal goal/id) (reasons .push "the review was made for another goal"))
   (if (!= evaluation/render_profile profile)
     (reasons .push "the review was made under another render profile"))
-  (if (== evaluation/reviewer "none")
-    (reasons .push "the current image has no visual review"))
+  (if (== evaluation/reviewer "none") (reasons .push "the current image has no visual review"))
   (if (!= evaluation/structural_valid true)
     (reasons .push "the scene did not pass structural validation"))
   (for item in (requirements_of goal)
     (let result (result_of evaluation item/id))
     (if (== item/strength "hard")
-      (then
-        (if (!= result "pass")
-          (reasons .push $"hard requirement ${item/id} is ${result}, not pass")))
-      (else
-        (if (!= result "pass") (shortfall .push $"${item/id} is ${result}")))))
+      (if (!= result "pass") (reasons .push $"hard requirement ${item/id} is ${result}, not pass"))
+    else
+      (if (!= result "pass") (shortfall .push $"${item/id} is ${result}"))))
   (for issue in (major_issues evaluation)
     (reasons .push $"unresolved major issue: ${issue}"))
   {^complete (== reasons/.size 0) ^reasons reasons ^shortfall shortfall})

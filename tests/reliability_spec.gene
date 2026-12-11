@@ -1,14 +1,14 @@
-(import $test [describe it assert_equal run])
-(import [scratch test_profile error_code] ^from "./support")
-(import [canonical digest_of read_domain read_canonical] ^from "../src/scene")
-(import [profile_manifest profile_fingerprint] ^from "../src/render")
-(import [create_evolution open_evolution close_evolution goal_of next_goal_id view stage]
+(import $test/[describe it assert_equal run])
+(import scratch test_profile error_code ^from "./support")
+(import canonical digest_of read_domain read_canonical ^from "../src/scene")
+(import profile_manifest profile_fingerprint ^from "../src/render")
+(import create_evolution open_evolution close_evolution goal_of next_goal_id view stage
   ^from "../src/evolution")
-(import [remove_tree publish_bundle render_dir verify_bundle] ^from "../src/store")
-(import [new_workbench idempotent request_identity route] ^from "../src/server")
-(import [start_run execute_run steer_run run_row resume_run] ^from "../src/jobs")
-(import [fixture_agent] ^from "../src/adapters/model")
-(import $db/sqlite [Db])
+(import remove_tree publish_bundle render_dir verify_bundle ^from "../src/store")
+(import new_workbench idempotent request_identity route ^from "../src/server")
+(import start_run execute_run steer_run run_row resume_run ^from "../src/jobs")
+(import fixture_agent ^from "../src/adapters/model")
+(import $db/sqlite/[Db])
 
 (fn new_history [^policy policy = nil]
   (let goal (read_domain "(goal ^id \"goal-01\" ^request \"A subject.\" (requirement ^id \"subject\" ^strength \"hard\" ^check \"visual\" \"Visible subject.\"))" ^head "goal"))
@@ -21,9 +21,7 @@
   $"(agent_response ^schema 1 ^observed_revision \"${input/context/newest}\" ^observed_image \"${input/context/image}\" ^action \"blocked\" (review (check ^requirement \"subject\" ^result \"fail\" ^evidence \"fixture\")) (blocked (issue \"Need another step.\") (remaining \"subject\")))")
 
 (fn result_of [task]
-  (match task/.join
-    (when (TaskOutcome/ok value) value)
-    (else (fail "concurrent test task failed"))))
+  (match task/.join when (TaskOutcome/ok value) value else (fail "concurrent test task failed")))
 
 (describe "request receipts"
   (it "deduplicates the steering HTTP route rather than appending an instruction twice" []
@@ -119,7 +117,7 @@
       (let digest (digest_of (canonical manifest)))
       (let bundle {^dir source ^digest digest ^manifest manifest})
       (history/project/hooks .put "before_bundle_rename" (fn [path] (fail "injected interruption")))
-      (try (publish_bundle history/project bundle) catch Any nil)
+      (try (publish_bundle history/project bundle) catch Error nil)
       ($assert (! ($fs/exists? (render_dir history/project digest))))
       (assert_equal ($fs/list_dir ($path/join history/project/root "staging")) [])
       (history/project/hooks .delete "before_bundle_rename")
@@ -145,7 +143,10 @@
     (close_evolution history)
     (for field in ["edge" "rsvg_version" "fonts"]
       (let profile ($thaw ($freeze (test_profile))))
-      (profile .put field (if (== field "edge") 512 (if (== field "fonts") [] "different")))
+      (profile .put field (if (== field "edge")
+                            512
+                          else
+                            (if (== field "fonts") [] else "different")))
       (assert_equal (error_code (fn [] (open_evolution root profile))) "profile_mismatch"))
     (let reopened (open_evolution root (test_profile)))
     (close_evolution reopened))
@@ -161,7 +162,8 @@
     (for child in ($body original)
       (let fields ($thaw ($freeze ($props child))))
       (if (== ($head child) `tool)
-        (then (fields .delete "digest") (fields .put "path" "/previous/install/location")))
+        (fields .delete "digest")
+        (fields .put "path" "/previous/install/location"))
       (children .push ($node/rebuild child ^props fields)))
     ($fs/write_text ($path/join root "render-profile.gene")
       (canonical ($node/rebuild original ^props props ^body children)))

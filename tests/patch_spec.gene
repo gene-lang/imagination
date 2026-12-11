@@ -1,8 +1,8 @@
 # Section 17.1: atomic patches, typed errors, normalized effects, and locks.
-(import $test [describe it assert_equal run])
-(import [scene_with scene_from patch_from fixture_patch error_code error_of] ^from "./support")
-(import [canonical scene_digest index_scene world_bounds blank_scene read_domain] ^from "../src/scene")
-(import [apply_patch replay_normalized] ^from "../src/patch")
+(import $test/[describe it assert_equal run])
+(import scene_with scene_from patch_from fixture_patch error_code error_of ^from "./support")
+(import canonical scene_digest index_scene world_bounds blank_scene read_domain ^from "../src/scene")
+(import apply_patch replay_normalized ^from "../src/patch")
 
 (fn base_scene [] : Any
   (scene_with "(defs (linear_gradient ^id \"warm\" ^x1 0 ^y1 0 ^x2 0 ^y2 300 (stop ^id \"warm-a\" ^offset 0 ^color \"#ffcc88\") (stop ^id \"warm-b\" ^offset 1 ^color \"#aa5522\")))
@@ -18,7 +18,7 @@
 (fn apply [operations : Str, ^policy policy : Str = ""] : Any
   (apply_patch (base_scene) (patch operations) ^expected_base "r001" ^expected_goal "goal-01"
     ^prefix "n1-"
-    ^policy (if (== policy "") nil (patch_from_policy policy))))
+    ^policy (if (== policy "") nil else (patch_from_policy policy))))
 
 (fn patch_from_policy [text : Str] : Any
   (read_domain text ^head "policy"))

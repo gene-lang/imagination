@@ -5,9 +5,9 @@
 # from a typed field; no model-authored markup is ever concatenated in.
 (mod imagination_svg)
 
-(import [kind_of str?] ^from "./types")
-(import [fonts normal_number] ^from "./scene_schema")
-(import [defs_node top_level tidy] ^from "./scene")
+(import kind_of str? ^from "./types")
+(import fonts normal_number ^from "./scene_schema")
+(import defs_node top_level tidy ^from "./scene")
 
 (const svg_serializer_version 1)
 
@@ -45,7 +45,7 @@
   (if (nonzero? translate)
     (parts .push $"translate(${(number_text translate/0)} ${(number_text translate/1)})"))
   (let turning (|| (!= rotate 0) (!= scale/0 1) (!= scale/1 1)))
-  (if_yes turning
+  (if turning
     (if (nonzero? pivot)
       (parts .push $"translate(${(number_text pivot/0)} ${(number_text pivot/1)})"))
     (if (!= rotate 0) (parts .push $"rotate(${(number_text rotate)})"))
@@ -60,6 +60,7 @@
   (let ref (props .get $"${name}_ref"))
   (if ($absent? ref)
     (if_not ($absent? color) (attribute out name color))
+  else
     (attribute out name $"url(#${ref})"))
   nil)
 
@@ -67,8 +68,7 @@
   (let transform (transform_text props))
   (if (!= transform "") (attribute out "transform" transform))
   (number_attribute out "opacity" props "opacity")
-  (if_not ($absent? (props .get "clip_ref"))
-    (attribute out "clip-path" $"url(#${props/clip_ref})"))
+  (if_not ($absent? (props .get "clip_ref")) (attribute out "clip-path" $"url(#${props/clip_ref})"))
   (if_not ($absent? (props .get "filter_ref"))
     (attribute out "filter" $"url(#${props/filter_ref})"))
   nil)
@@ -113,19 +113,26 @@
   (let props ($props node))
   (indent out depth)
   (match kind
-    (when "g"
+    when "g"
       (out .push "<g")
       (attribute out "id" props/id)
       (common_attributes out props)
       (semantic_attributes out props)
       (if (== ($size ($body node)) 0)
-        (then (out .push "/>\n"))
-        (else
-          (out .push ">\n")
-          (for child in ($body node) (write_element out child (+ depth 1) drawable))
-          (indent out depth)
-          (out .push "</g>\n"))))
-    (when "text"
+        (out .push
+          """/>
+""")
+      else
+        (out .push
+          """>
+""")
+        (for child in ($body node)
+          (write_element out child (+ depth 1) drawable))
+        (indent out depth)
+        (out .push
+          """</g>
+"""))
+    when "text"
       (let font (fonts .get props/font))
       (out .push "<text")
       (attribute out "id" props/id)
@@ -140,28 +147,37 @@
       (semantic_attributes out props)
       (out .push ">")
       (out .push ($html/escape (($body node) .first)))
-      (out .push "</text>\n"))
-    (else
+      (out .push
+        """</text>
+""")
+    else
       (out .push "<")
       (out .push kind)
       (attribute out "id" props/id)
       (match kind
-        (when "rect"
+        when "rect"
           (for name in ["x" "y" "width" "height" "rx" "ry"]
-            (number_attribute out name props name)))
-        (when "circle"
-          (for name in ["cx" "cy" "r"] (number_attribute out name props name)))
-        (when "ellipse"
-          (for name in ["cx" "cy" "rx" "ry"] (number_attribute out name props name)))
-        (when "line"
-          (for name in ["x1" "y1" "x2" "y2"] (number_attribute out name props name)))
-        (when "path" (attribute out "d" (path_text node)))
-        (else (attribute out "points" (points_text props/points))))
+            (number_attribute out name props name))
+        when "circle"
+          (for name in ["cx" "cy" "r"]
+            (number_attribute out name props name))
+        when "ellipse"
+          (for name in ["cx" "cy" "rx" "ry"]
+            (number_attribute out name props name))
+        when "line"
+          (for name in ["x1" "y1" "x2" "y2"]
+            (number_attribute out name props name))
+        when "path"
+          (attribute out "d" (path_text node))
+        else
+          (attribute out "points" (points_text props/points)))
       (common_attributes out props)
-      (if_yes drawable
+      (if drawable
         (shape_attributes out props)
         (semantic_attributes out props))
-      (out .push "/>\n")))
+      (out .push
+        """/>
+"""))
   nil)
 
 (fn write_stops [out, node, depth : Int] : Nil
@@ -181,44 +197,66 @@
   (let props ($props node))
   (indent out 2)
   (match kind
-    (when "linear_gradient"
+    when "linear_gradient"
       (out .push "<linearGradient")
       (attribute out "id" props/id)
       (attribute out "gradientUnits" "userSpaceOnUse")
-      (for name in ["x1" "y1" "x2" "y2"] (number_attribute out name props name))
-      (out .push ">\n")
+      (for name in ["x1" "y1" "x2" "y2"]
+        (number_attribute out name props name))
+      (out .push
+        """>
+""")
       (write_stops out node 3)
       (indent out 2)
-      (out .push "</linearGradient>\n"))
-    (when "radial_gradient"
+      (out .push
+        """</linearGradient>
+""")
+    when "radial_gradient"
       (out .push "<radialGradient")
       (attribute out "id" props/id)
       (attribute out "gradientUnits" "userSpaceOnUse")
-      (for name in ["cx" "cy" "r" "fx" "fy"] (number_attribute out name props name))
-      (out .push ">\n")
+      (for name in ["cx" "cy" "r" "fx" "fy"]
+        (number_attribute out name props name))
+      (out .push
+        """>
+""")
       (write_stops out node 3)
       (indent out 2)
-      (out .push "</radialGradient>\n"))
-    (when "clip_path"
+      (out .push
+        """</radialGradient>
+""")
+    when "clip_path"
       (out .push "<clipPath")
       (attribute out "id" props/id)
       (attribute out "clipPathUnits" "userSpaceOnUse")
-      (out .push ">\n")
-      (for shape in ($body node) (write_element out shape 3 false))
+      (out .push
+        """>
+""")
+      (for shape in ($body node)
+        (write_element out shape 3 false))
       (indent out 2)
-      (out .push "</clipPath>\n"))
-    (else
+      (out .push
+        """</clipPath>
+""")
+    else
       (out .push "<filter")
       (attribute out "id" props/id)
       (attribute out "filterUnits" "userSpaceOnUse")
-      (for name in ["x" "y" "width" "height"] (number_attribute out name props name))
-      (out .push ">\n")
+      (for name in ["x" "y" "width" "height"]
+        (number_attribute out name props name))
+      (out .push
+        """>
+""")
       (indent out 3)
       (out .push "<feGaussianBlur")
       (number_attribute out "stdDeviation" props "std_dev")
-      (out .push "/>\n")
+      (out .push
+        """/>
+""")
       (indent out 2)
-      (out .push "</filter>\n")))
+      (out .push
+        """</filter>
+"""))
   nil)
 
 # The canonical SVG document for a validated scene. Equal scenes give equal
@@ -235,12 +273,19 @@
   (out .push ">\n")
   (let definitions ($body (defs_node scene)))
   (if (== definitions/.size 0)
-    (then (out .push "  <defs/>\n"))
-    (else
-      (out .push "  <defs>\n")
-      (for definition in definitions (write_definition out definition))
-      (out .push "  </defs>\n")))
-  (if_yes (!= props/background "none")
+    (out .push
+      """  <defs/>
+""")
+  else
+    (out .push
+      """  <defs>
+""")
+    (for definition in definitions
+      (write_definition out definition))
+    (out .push
+      """  </defs>
+"""))
+  (if (!= props/background "none")
     # The background covers the whole canvas. When the view box and the canvas
     # differ in aspect ratio, that is the view box plus its letterbox margins.
     (let scale ($math/min (/ (* props/width 1.0) box/2) (/ (* props/height 1.0) box/3)))
@@ -253,7 +298,9 @@
     (attribute out "width" (number_text (tidy wide)))
     (attribute out "height" (number_text (tidy tall)))
     (attribute out "fill" props/background)
-    (out .push "/>\n"))
+    (out .push
+      """/>
+"""))
   (for child in (top_level scene) (write_element out child 1 true))
   (out .push "</svg>\n")
   ($str/join out ""))
